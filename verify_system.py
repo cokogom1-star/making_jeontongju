@@ -3184,6 +3184,16 @@ def main():
                         from werkzeug.datastructures import MultiDict
                         self.assertEqual(self.post(target, data=MultiDict(duplicate)).status_code, 400)
                         self.assertEqual(self.post(target, data=basket).status_code, 200)
+                        with (patch.object(customer_order, 'sandbox_database', side_effect=AssertionError('DB accessed')),
+                              patch.object(customer_order, 'order_snapshot', side_effect=AssertionError('DB read'))):
+                            second_tab = self.get('/order-rehearsal')
+                        self.assertEqual(second_tab.status_code, 200)
+                        self.assertIn('가상 수량 확인', second_tab.get_data(as_text=True))
+                        self.assertIn(f'name="order_id" value="{draft["id"]}"',
+                                      second_tab.get_data(as_text=True))
+                        with self.client.session_transaction() as sess:
+                            self.assertEqual(sess['customer_draft'], {**draft, 'scenario': {
+                                'SYNTHETIC-CHEONGJU': 2, 'SYNTHETIC-TAKJU': 1}})
                         self.assertEqual(self.post(target, data={**basket,
                             'SYNTHETIC-CHEONGJU': '3'}).status_code, 409)
                         self.assertEqual(self.post('/order-rehearsal/confirm', data={
@@ -3202,6 +3212,10 @@ def main():
                         self.assertIn(f'name="order_id" value="{draft["id"]}"', recovery)
                         self.assertIn(f'name="csrf" value="{draft["csrf"]}"', recovery)
                         self.assertNotIn('private', recovery)
+                        recovered_tab = self.get('/order-rehearsal')
+                        self.assertIn(f'name="order_id" value="{draft["id"]}"',
+                                      recovered_tab.get_data(as_text=True))
+                        self.assertIn('가상 수량 확인', recovered_tab.get_data(as_text=True))
                         with psycopg.connect(isolated_dsn) as conn:
                             self.assertIsNone(conn.execute('SELECT order_id FROM ourisul_test_orders WHERE order_id=%s',
                                                            (draft['id'],)).fetchone())
@@ -3211,6 +3225,9 @@ def main():
                         receipt = confirmed.headers['Location']
                         shown = self.get(receipt)
                         self.assertEqual(shown.status_code, 200)
+                        resumed = self.get('/order-rehearsal').get_data(as_text=True)
+                        self.assertIn('이 ID의 가상 주문이 기록되었습니다.', resumed)
+                        self.assertIn(f'href="{receipt}">이 ID의 기록 확인</a>', resumed)
                         self.assertIn('가상 주문 기록', shown.get_data(as_text=True))
                         self.assertIn('가상 주문이 기록되었습니다.', shown.get_data(as_text=True))
                         self.assertIn(f'href="/order-rehearsal/{draft["id"]}/receipt">이 ID의 최신 가상 상태 다시 확인</a>',
@@ -3282,6 +3299,20 @@ def main():
                         self.assertNotIn(draft['id'], bounded)
                         other_start = app.test_client().get('/order-rehearsal', base_url='https://localhost')
                         self.assertNotIn('이 브라우저의 최근 가상 주문', other_start.get_data(as_text=True))
+                        self.assertEqual(self.post('/order-rehearsal/new', data={'csrf': 'wrong'}).status_code, 403)
+                        self.assertEqual(self.post('/order-rehearsal/new', data=MultiDict([
+                            ('csrf', draft['csrf']), ('csrf', draft['csrf'])])).status_code, 403)
+                        with self.client.session_transaction() as sess:
+                            self.assertEqual(sess['customer_draft']['id'], draft['id'])
+                        fresh = self.post('/order-rehearsal/new', data={'csrf': draft['csrf']})
+                        self.assertEqual((fresh.status_code, fresh.location), (303, '/order-rehearsal'))
+                        with self.client.session_transaction() as sess:
+                            self.assertNotEqual(sess['customer_draft']['id'], draft['id'])
+                            self.assertNotIn('scenario', sess['customer_draft'])
+                        self.assertEqual(self.post('/order-rehearsal/confirm', data={
+                            'csrf': draft['csrf'], 'order_id': draft['id']}).status_code, 403)
+                        self.assertIn('각 가상 품목은 0~10개', self.get('/order-rehearsal').get_data(as_text=True))
+                        self.assertEqual(self.get(receipt).status_code, 200)
                     with patch.dict(os.environ, {**sandbox_env,
                                                   'DATABASE_URL': isolated_dsn}):
                         self.assertEqual(self.get('/order-rehearsal').status_code, 404)

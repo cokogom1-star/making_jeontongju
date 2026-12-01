@@ -1,5 +1,26 @@
 # Handoff
 
+## Preserve a fictional customer draft across tabs
+
+Visiting `/order-rehearsal` now keeps the current signed-session draft. When
+quantities have already been reviewed, it shows that same review and exact
+fictional ID instead of silently issuing another ID. This protects an open
+confirmation tab and the same-ID retry after an ambiguous save failure. The
+visitor can intentionally begin a fresh rehearsal with a CSRF-protected POST
+button, available on the review, receipt, and recovery pages. Starting fresh
+does not remove previously confirmed IDs from the browser session; their
+read-only receipts remain accessible. Recent confirmed links remain visible
+on a preserved review page. The start/review actions do not read the database.
+
+The distinction between returning to an order status and beginning a new
+shopping flow follows the public presentation pattern in
+[Shopify's order status page guidance](https://help.shopify.com/en/manual/fulfillment/setup/order-status-page).
+This application still handles only fictional records in a disposable
+database. The verifier exercises a second start-page visit after review and
+after an ambiguous save error, intentional fresh start with CSRF validation,
+and access to an earlier confirmed receipt. Exact-head CI is required before
+promotion; no live purchase, provider, or Slack flow is tested here.
+
 ## Recent fictional orders in the same browser
 
 The feature-gated `/order-rehearsal` start page now lists up to eight confirmed

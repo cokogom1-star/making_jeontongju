@@ -77,22 +77,16 @@ PAGE = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <label>가상 청주 <input type="number" name="SYNTHETIC-CHEONGJU" min="0" max="10" step="1" value="1" required aria-describedby="quantity-help"></label>
 <label>가상 탁주 <input type="number" name="SYNTHETIC-TAKJU" min="0" max="10" step="1" value="0" required aria-describedby="quantity-help"></label>
 <button>선택한 가상 수량 확인</button></form>
-<form method="get" action="{{url_for('customer_order.lookup')}}">
-<label for="order_id">이 브라우저에서 기록한 가상 주문 ID 조회</label>
-<input id="order_id" name="order_id" pattern="TEST-[0-9a-f]{32}" required autocomplete="off" placeholder="TEST-…">
-<button>기록 조회</button></form>
-{% if recent_ids %}<section aria-labelledby="recent-orders-heading">
-<h2 id="recent-orders-heading">이 브라우저의 최근 가상 주문</h2>
-<p>이 브라우저에서 기록한 ID만 표시합니다. 각 링크에서 최신 가상 상태를 확인할 수 있습니다.</p>
-<ul>{% for order_id in recent_ids %}<li><a href="{{url_for('customer_order.receipt', order_id=order_id)}}">{{order_id}}</a></li>{% endfor %}</ul>
-</section>{% endif %}
 {% elif stage == 'review' %}
-<p>아직 저장되지 않았습니다. 수량을 확인한 뒤 기록하세요.</p>
+{% if draft.id in recent_ids %}
+<p>이 ID의 가상 주문이 기록되었습니다. 저장된 상태는 기록 화면에서 확인하세요.</p>
+<p><a href="{{url_for('customer_order.receipt', order_id=draft.id)}}">이 ID의 기록 확인</a></p>
+{% else %}<p>확인한 가상 수량입니다. 저장 여부가 불확실하다면 이 ID의 기록을 먼저 조회한 뒤 같은 요청을 다시 시도하세요.</p>{% endif %}
 <ul>{% for item in items %}<li>{{item.name}} · {{item.quantity}}개</li>{% endfor %}</ul>
+{% if draft.id not in recent_ids %}
 <form method="post" action="{{url_for('customer_order.confirm')}}">
 <input type="hidden" name="csrf" value="{{draft.csrf}}"><input type="hidden" name="order_id" value="{{draft.id}}">
-<button>이 가상 주문 기록</button></form>
-<p><a href="{{url_for('customer_order.start')}}">수량 다시 선택</a></p>
+<button>이 가상 주문 기록</button></form>{% endif %}
 {% elif stage == 'receipt' %}
 <p>가상 기록 ID: <strong>{{snapshot.order_id}}</strong></p>
 <ul>{% for item in snapshot['items'] %}<li>{{item.name}} · {{item.quantity}}개</li>{% endfor %}</ul>
@@ -103,19 +97,49 @@ PAGE = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <li>{{event.to_status}}<small>버전 {{event.version}} · {{event.created_at}}</small></li>
 {% endfor %}</ol>
 <p>이 상태는 관리자 시뮬레이션 기록이며 실제 발송 또는 수령을 의미하지 않습니다.</p>
-<p><a href="{{url_for('customer_order.start')}}">다른 가상 주문 연습</a></p>
 {% else %}
 <p>{{guidance}}</p>{% if order_id %}<p>가상 기록 ID: <strong>{{order_id}}</strong></p>
 <p><a href="{{url_for('customer_order.receipt', order_id=order_id)}}">이 ID의 기록 다시 확인</a></p>{% endif %}
 {% if retry_draft %}<form method="post" action="{{url_for('customer_order.confirm')}}">
 <input type="hidden" name="csrf" value="{{retry_draft.csrf}}"><input type="hidden" name="order_id" value="{{retry_draft.id}}">
 <button>같은 가상 기록 요청 다시 시도</button></form>{% endif %}
-<p><a href="{{url_for('customer_order.start')}}">새 연습 시작</a></p>
-{% endif %}</main></body></html>''')
+{% endif %}
+{% if stage in ('choose', 'review') %}<form method="get" action="{{url_for('customer_order.lookup')}}">
+<label for="order_id">이 브라우저에서 기록한 가상 주문 ID 조회</label>
+<input id="order_id" name="order_id" pattern="TEST-[0-9a-f]{32}" required autocomplete="off" placeholder="TEST-…">
+<button>기록 조회</button></form>{% endif %}
+{% if stage in ('choose', 'review') and recent_ids %}<section aria-labelledby="recent-orders-heading">
+<h2 id="recent-orders-heading">이 브라우저의 최근 가상 주문</h2>
+<p>이 브라우저에서 기록한 ID만 표시합니다. 각 링크에서 최신 가상 상태를 확인할 수 있습니다.</p>
+<ul>{% for order_id in recent_ids %}<li><a href="{{url_for('customer_order.receipt', order_id=order_id)}}">{{order_id}}</a></li>{% endfor %}</ul>
+</section>{% endif %}
+{% if fresh_csrf %}<form method="post" action="{{url_for('customer_order.new')}}">
+<input type="hidden" name="csrf" value="{{fresh_csrf}}">
+<p>새 연습을 시작하면 현재 선택한 가상 수량과 ID가 바뀝니다. 이미 기록한 ID는 계속 조회할 수 있습니다.</p>
+<button>새 가상 주문 연습 시작</button></form>
+{% else %}<p><a href="{{url_for('customer_order.start')}}">새 연습 시작</a></p>{% endif %}
+</main></body></html>''')
 
 
 def show(title, stage, status=200, **values):
-    return render_template_string(PAGE, title=title, stage=stage, **values), status
+    draft = current_draft()
+    return render_template_string(PAGE, title=title, stage=stage,
+                                  fresh_csrf=draft['csrf'] if draft else None, **values), status
+
+
+def current_draft():
+    draft = session.get('customer_draft')
+    if not isinstance(draft, dict) or not isinstance(draft.get('id'), str) or not ID.fullmatch(draft['id']):
+        return None
+    csrf = draft.get('csrf')
+    if not isinstance(csrf, str) or not csrf.isascii() or not csrf:
+        return None
+    scenario = draft.get('scenario')
+    if scenario is not None and (not isinstance(scenario, dict) or not scenario
+                                 or any(key not in SCENARIO_ITEMS or type(quantity) is not int
+                                        or not 1 <= quantity <= 10 for key, quantity in scenario.items())):
+        return None
+    return draft
 
 
 def error(status, guidance, order_id=None, retry_confirm=False):
@@ -171,9 +195,24 @@ def recent_order_ids():
 
 @bp.get('/order-rehearsal')
 def start():
-    draft = {'id': 'TEST-' + secrets.token_hex(16), 'csrf': secrets.token_urlsafe(32)}
-    session['customer_draft'] = draft
+    draft = current_draft()
+    if draft is None:
+        draft = {'id': 'TEST-' + secrets.token_hex(16), 'csrf': secrets.token_urlsafe(32)}
+        session['customer_draft'] = draft
+    if draft.get('scenario'):
+        return show('가상 수량 확인', 'review', draft=draft, items=items_for(draft['scenario']),
+                    recent_ids=recent_order_ids())
     return show('가상 주문 연습', 'choose', draft=draft, recent_ids=recent_order_ids())
+
+
+@bp.post('/order-rehearsal/new')
+def new():
+    draft = current_draft()
+    if (draft is None or set(request.form) != {'csrf'}
+            or len(request.form.getlist('csrf')) != 1 or not valid_csrf(draft)):
+        return error(403, '이 브라우저의 연습 화면을 다시 열어 주세요.')
+    session['customer_draft'] = {'id': 'TEST-' + secrets.token_hex(16), 'csrf': secrets.token_urlsafe(32)}
+    return redirect(url_for('.start'), code=303)
 
 
 @bp.post('/order-rehearsal/review')
@@ -189,7 +228,8 @@ def review():
         return error(409, '이미 확인한 수량과 다릅니다. 새 연습 화면에서 다시 선택해 주세요.')
     draft['scenario'] = scenario
     session['customer_draft'] = draft
-    return show('가상 수량 확인', 'review', draft=draft, items=items_for(scenario))
+    return show('가상 수량 확인', 'review', draft=draft, items=items_for(scenario),
+                recent_ids=recent_order_ids())
 
 
 @bp.post('/order-rehearsal/confirm')

@@ -511,6 +511,15 @@ def main():
                     private_ok(navigation.value)
                     check(page, '가상 수량 확인')
                     assert '가상 청주 · 2개' in page.locator('main').inner_text()
+                    before_second_tab = saved_rows(customer_database)
+                    second_tab = context.new_page()
+                    second_tab.route('**/*', local_only)
+                    private_ok(second_tab.goto(base + '/order-rehearsal'))
+                    check(second_tab, '가상 수량 확인')
+                    assert second_tab.locator('input[name="order_id"][type="hidden"]').input_value() == fictional_id
+                    assert '가상 청주 · 2개' in second_tab.locator('main').inner_text()
+                    assert saved_rows(customer_database) == before_second_tab
+                    second_tab.close()
                     page.get_by_role('button', name='이 가상 주문 기록').focus()
                     with page.expect_navigation() as navigation:
                         page.keyboard.press('Enter')
@@ -631,7 +640,8 @@ def main():
                     assert outsider_page.get_by_role('heading', name='이 브라우저의 최근 가상 주문').count() == 0
                     outsider.close()
                     private_ok(page.goto(base + '/order-rehearsal'))
-                    check(page, '가상 주문 연습')
+                    check(page, '가상 수량 확인')
+                    assert '이 ID의 가상 주문이 기록되었습니다.' in page.locator('main').inner_text()
                     recent = page.get_by_role('link', name=fictional_id)
                     assert recent.count() == 1
                     assert recent.get_attribute('href') == f'/order-rehearsal/{fictional_id}/receipt'
@@ -658,6 +668,17 @@ def main():
                     assert page.url == receipt_url
                     assert page.locator('main strong').last.inner_text() == 'TEST_DELIVERED'
                     assert page.locator('ol li').count() == 4
+                    assert saved_rows(customer_database) == customer_final
+                    new_order = page.get_by_role('button', name='새 가상 주문 연습 시작')
+                    new_order.focus()
+                    with page.expect_navigation() as navigation:
+                        page.keyboard.press('Enter')
+                    private_ok(navigation.value)
+                    check(page, '가상 주문 연습')
+                    assert page.locator('input[name="order_id"][type="hidden"]').input_value() != fictional_id
+                    assert saved_rows(customer_database) == customer_final
+                    private_ok(page.goto(receipt_url))
+                    check(page, '가상 주문 기록')
                     assert saved_rows(customer_database) == customer_final
 
                 assert not blocked_urls, 'Browser requested an external URL: ' + repr(blocked_urls)
