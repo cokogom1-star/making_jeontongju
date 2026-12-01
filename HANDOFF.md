@@ -1,5 +1,18 @@
 # Handoff
 
+## PR 57 verifier assertion correction
+
+[CI run 46643590138](https://github.com/cokogom1-star/making_jeontongju/actions/runs/46643590138)
+failed at `verify_system.py:3299` on PR head `65da3df` (tree `15a87af`). The
+recent-order bound check asserted that the current confirmed draft ID was absent
+from the entire resumed start page. The preserved review intentionally shows
+that ID in its receipt link, so this assertion contradicted the feature. The
+verifier now checks the ID is absent from the extracted eight recent-list links
+and that the same-ID receipt link remains on the page. The exact recent-list
+order and bound assertions remain in place. Local `py_compile` and
+`git diff --check` pass; no `VERIFY_DATABASE_URL` is available here, so the
+full PostgreSQL verifier must pass on the new exact PR head in CI.
+
 ## Preserve a fictional customer draft across tabs
 
 Visiting `/order-rehearsal` now keeps the current signed-session draft. When
