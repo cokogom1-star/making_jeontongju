@@ -3298,6 +3298,7 @@ def main():
                         self.assertNotIn(ids[1], bounded)
                         self.assertNotIn(draft['id'], recent_links)
                         self.assertIn(f'href="{receipt}">이 ID의 기록 확인</a>', bounded)
+                        self.assertNotIn('이 가상 주문 기록</button>', bounded)
                         other_start = app.test_client().get('/order-rehearsal', base_url='https://localhost')
                         self.assertNotIn('이 브라우저의 최근 가상 주문', other_start.get_data(as_text=True))
                         self.assertEqual(self.post('/order-rehearsal/new', data={'csrf': 'wrong'}).status_code, 403)

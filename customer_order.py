@@ -78,12 +78,12 @@ PAGE = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <label>가상 탁주 <input type="number" name="SYNTHETIC-TAKJU" min="0" max="10" step="1" value="0" required aria-describedby="quantity-help"></label>
 <button>선택한 가상 수량 확인</button></form>
 {% elif stage == 'review' %}
-{% if draft.id in recent_ids %}
+{% if draft_confirmed %}
 <p>이 ID의 가상 주문이 기록되었습니다. 저장된 상태는 기록 화면에서 확인하세요.</p>
 <p><a href="{{url_for('customer_order.receipt', order_id=draft.id)}}">이 ID의 기록 확인</a></p>
 {% else %}<p>확인한 가상 수량입니다. 저장 여부가 불확실하다면 이 ID의 기록을 먼저 조회한 뒤 같은 요청을 다시 시도하세요.</p>{% endif %}
 <ul>{% for item in items %}<li>{{item.name}} · {{item.quantity}}개</li>{% endfor %}</ul>
-{% if draft.id not in recent_ids %}
+{% if not draft_confirmed %}
 <form method="post" action="{{url_for('customer_order.confirm')}}">
 <input type="hidden" name="csrf" value="{{draft.csrf}}"><input type="hidden" name="order_id" value="{{draft.id}}">
 <button>이 가상 주문 기록</button></form>{% endif %}
@@ -193,6 +193,11 @@ def recent_order_ids():
     return recent
 
 
+def draft_confirmed(draft):
+    owned = session.get('customer_order_ids', [])
+    return isinstance(owned, list) and draft['id'] in owned
+
+
 @bp.get('/order-rehearsal')
 def start():
     draft = current_draft()
@@ -201,7 +206,7 @@ def start():
         session['customer_draft'] = draft
     if draft.get('scenario'):
         return show('가상 수량 확인', 'review', draft=draft, items=items_for(draft['scenario']),
-                    recent_ids=recent_order_ids())
+                    recent_ids=recent_order_ids(), draft_confirmed=draft_confirmed(draft))
     return show('가상 주문 연습', 'choose', draft=draft, recent_ids=recent_order_ids())
 
 
@@ -229,7 +234,7 @@ def review():
     draft['scenario'] = scenario
     session['customer_draft'] = draft
     return show('가상 수량 확인', 'review', draft=draft, items=items_for(scenario),
-                recent_ids=recent_order_ids())
+                recent_ids=recent_order_ids(), draft_confirmed=draft_confirmed(draft))
 
 
 @bp.post('/order-rehearsal/confirm')

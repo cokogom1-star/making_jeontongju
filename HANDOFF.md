@@ -8,10 +8,15 @@ recent-order bound check asserted that the current confirmed draft ID was absent
 from the entire resumed start page. The preserved review intentionally shows
 that ID in its receipt link, so this assertion contradicted the feature. The
 verifier now checks the ID is absent from the extracted eight recent-list links
-and that the same-ID receipt link remains on the page. The exact recent-list
-order and bound assertions remain in place. Local `py_compile` and
-`git diff --check` pass; no `VERIFY_DATABASE_URL` is available here, so the
-full PostgreSQL verifier must pass on the new exact PR head in CI.
+while the same-ID receipt link remains on the page and the creation button
+stays hidden. Independent review found the prior template also used the bounded
+recent list to decide whether the current draft was confirmed. Once the ID
+fell outside those eight links, the template showed the creation button again.
+The review page now derives that decision from the full session-owned ID list;
+the recent links remain bounded for display. The exact recent-list order and
+bound assertions remain in place. Local `py_compile` and `git diff --check`
+pass; no `VERIFY_DATABASE_URL` is available here, so the full PostgreSQL
+verifier must pass on the new exact PR head in CI.
 
 ## Preserve a fictional customer draft across tabs
 
