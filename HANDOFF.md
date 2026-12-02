@@ -1,5 +1,44 @@
 # Handoff
 
+## PR 57 verifier assertion correction
+
+[CI run 46643590138](https://github.com/cokogom1-star/making_jeontongju/actions/runs/46643590138)
+failed at `verify_system.py:3299` on PR head `65da3df` (tree `15a87af`). The
+recent-order bound check asserted that the current confirmed draft ID was absent
+from the entire resumed start page. The preserved review intentionally shows
+that ID in its receipt link, so this assertion contradicted the feature. The
+verifier now checks the ID is absent from the extracted eight recent-list links
+while the same-ID receipt link remains on the page and the creation button
+stays hidden. Independent review found the prior template also used the bounded
+recent list to decide whether the current draft was confirmed. Once the ID
+fell outside those eight links, the template showed the creation button again.
+The review page now derives that decision from the full session-owned ID list;
+the recent links remain bounded for display. The exact recent-list order and
+bound assertions remain in place. Local `py_compile` and `git diff --check`
+pass; no `VERIFY_DATABASE_URL` is available here, so the full PostgreSQL
+verifier must pass on the new exact PR head in CI.
+
+## Preserve a fictional customer draft across tabs
+
+Visiting `/order-rehearsal` now keeps the current signed-session draft. When
+quantities have already been reviewed, it shows that same review and exact
+fictional ID instead of silently issuing another ID. This protects an open
+confirmation tab and the same-ID retry after an ambiguous save failure. The
+visitor can intentionally begin a fresh rehearsal with a CSRF-protected POST
+button, available on the review, receipt, and recovery pages. Starting fresh
+does not remove previously confirmed IDs from the browser session; their
+read-only receipts remain accessible. Recent confirmed links remain visible
+on a preserved review page. The start/review actions do not read the database.
+
+The distinction between returning to an order status and beginning a new
+shopping flow follows the public presentation pattern in
+[Shopify's order status page guidance](https://help.shopify.com/en/manual/fulfillment/setup/order-status-page).
+This application still handles only fictional records in a disposable
+database. The verifier exercises a second start-page visit after review and
+after an ambiguous save error, intentional fresh start with CSRF validation,
+and access to an earlier confirmed receipt. Exact-head CI is required before
+promotion; no live purchase, provider, or Slack flow is tested here.
+
 ## Recent fictional orders in the same browser
 
 The feature-gated `/order-rehearsal` start page now lists up to eight confirmed
