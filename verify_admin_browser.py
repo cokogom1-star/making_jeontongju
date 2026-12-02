@@ -505,6 +505,18 @@ def main():
                     fictional_id = page.locator('input[name="order_id"][type="hidden"]').input_value()
                     page.locator('input[name="SYNTHETIC-CHEONGJU"]').fill('2')
                     page.locator('input[name="SYNTHETIC-TAKJU"]').fill('1')
+                    before_invalid = saved_rows(customer_database)
+                    page.locator('input[name="SYNTHETIC-CHEONGJU"]').fill('11')
+                    with page.expect_navigation() as navigation:
+                        page.locator('form[action="/order-rehearsal/review"]').evaluate('(form) => form.submit()')
+                    assert navigation.value.status == 400
+                    check(page, '가상 수량을 확인해 주세요')
+                    assert page.get_by_role('alert').count() == 1
+                    assert page.locator('input[name="SYNTHETIC-CHEONGJU"]').input_value() == ''
+                    assert page.locator('input[name="SYNTHETIC-TAKJU"]').input_value() == '1'
+                    assert page.locator('input[name="order_id"][type="hidden"]').input_value() == fictional_id
+                    assert saved_rows(customer_database) == before_invalid
+                    page.locator('input[name="SYNTHETIC-CHEONGJU"]').fill('2')
                     page.get_by_role('button', name='선택한 가상 수량 확인').focus()
                     with page.expect_navigation() as navigation:
                         page.keyboard.press('Enter')
@@ -688,6 +700,7 @@ def main():
             report['passed'] = True
             report['customer_synthetic_order_id'] = fictional_id
             report['checks'] = ['keyboard rehearsal and three transitions',
+                                'customer 320px inline quantity recovery with retained valid choice and no ledger writes',
                                 'customer same-ID mock timeout, defer, retry, delivered and admin transitions',
                                 'customer final receipt, keyboard refresh and recent-ID link, read-only lookup and cross-session denial',
                                 '320px document width on each page', 'lookup and receipt recovery',
