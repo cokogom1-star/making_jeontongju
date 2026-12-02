@@ -1,5 +1,27 @@
 # Handoff
 
+## Recover from fictional customer quantity errors
+
+An unreviewed `/order-rehearsal/review` POST with invalid quantities now returns
+HTTP 400 with the same signed-session draft ID, an error heading and inline
+guidance next to the quantity controls. Only single, canonical 0–10 values for
+the two known items reappear; invalid, duplicate, missing, and unknown inputs
+are never echoed. A visitor can correct the one bad value while keeping the
+other valid selection. The guidance is connected to the controls with
+`aria-describedby`, and a cleared invalid control gets `aria-invalid`. A
+reviewed basket remains locked to its original ID and quantities: malformed
+submissions to that draft continue to receive a noneditable 409 recovery.
+CSRF and ID mismatches still receive 403. Error and review responses make no
+database calls or order-ledger writes.
+
+The error presentation follows [W3C WAI form error
+guidance](https://www.w3.org/WAI/tutorials/forms/notifications/). The disposable
+verifier covers retained safe values, tampered fields, locked draft behavior,
+and no database access. The 320 px Chromium rehearsal submits an invalid value,
+checks the inline error and retained safe value, corrects it by keyboard, and
+checks the five ledgers remain unchanged until confirmation. Local syntax and
+diff checks passed; exact-head PostgreSQL and browser CI are still required.
+
 ## PR 57 verifier assertion correction
 
 [CI run 46643590138](https://github.com/cokogom1-star/making_jeontongju/actions/runs/46643590138)

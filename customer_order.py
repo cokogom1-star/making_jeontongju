@@ -74,8 +74,9 @@ PAGE = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <input type="hidden" name="csrf" value="{{draft.csrf}}">
 <input type="hidden" name="order_id" value="{{draft.id}}">
 <p id="quantity-help">각 가상 품목은 0~10개, 적어도 한 품목은 1개 이상 선택하세요.</p>
-<label>가상 청주 <input type="number" name="SYNTHETIC-CHEONGJU" min="0" max="10" step="1" value="1" required aria-describedby="quantity-help"></label>
-<label>가상 탁주 <input type="number" name="SYNTHETIC-TAKJU" min="0" max="10" step="1" value="0" required aria-describedby="quantity-help"></label>
+{% if quantity_error %}<p id="quantity-error" role="alert">{{quantity_error}}</p>{% endif %}
+<label>가상 청주 <input type="number" name="SYNTHETIC-CHEONGJU" min="0" max="10" step="1" value="{{quantities['SYNTHETIC-CHEONGJU']}}" required aria-describedby="quantity-help{% if quantity_error %} quantity-error{% endif %}"{% if quantity_error and not quantities['SYNTHETIC-CHEONGJU'] %} aria-invalid="true"{% endif %}></label>
+<label>가상 탁주 <input type="number" name="SYNTHETIC-TAKJU" min="0" max="10" step="1" value="{{quantities['SYNTHETIC-TAKJU']}}" required aria-describedby="quantity-help{% if quantity_error %} quantity-error{% endif %}"{% if quantity_error and not quantities['SYNTHETIC-TAKJU'] %} aria-invalid="true"{% endif %}></label>
 <button>선택한 가상 수량 확인</button></form>
 {% elif stage == 'review' %}
 {% if draft_confirmed %}
@@ -176,6 +177,16 @@ def parse_quantities():
     return values
 
 
+def safe_quantities():
+    """Retain only one canonical, allowlisted value per expected field."""
+    values = {}
+    for key in SCENARIO_ITEMS:
+        submitted = request.form.getlist(key)
+        values[key] = submitted[0] if len(submitted) == 1 and re.fullmatch(
+            r'(?:0|[1-9]|10)', submitted[0]) else ''
+    return values
+
+
 def items_for(scenario):
     return [{'name': SCENARIO_ITEMS[key], 'quantity': quantity} for key, quantity in scenario.items()]
 
@@ -207,7 +218,9 @@ def start():
     if draft.get('scenario'):
         return show('가상 수량 확인', 'review', draft=draft, items=items_for(draft['scenario']),
                     recent_ids=recent_order_ids(), draft_confirmed=draft_confirmed(draft))
-    return show('가상 주문 연습', 'choose', draft=draft, recent_ids=recent_order_ids())
+    return show('가상 주문 연습', 'choose', draft=draft, recent_ids=recent_order_ids(),
+                quantities={'SYNTHETIC-CHEONGJU': '1', 'SYNTHETIC-TAKJU': '0'},
+                quantity_error=None)
 
 
 @bp.post('/order-rehearsal/new')
@@ -228,7 +241,11 @@ def review():
     try:
         scenario = parse_quantities()
     except ValueError:
-        return error(400, '가상 품목 수량을 확인하고 다시 선택해 주세요.')
+        if draft.get('scenario') is not None:
+            return error(409, '이미 확인한 수량이 있습니다. 같은 ID의 확인 화면을 다시 열어 주세요.')
+        return show('가상 수량을 확인해 주세요', 'choose', 400, draft=draft,
+                    recent_ids=recent_order_ids(), quantities=safe_quantities(),
+                    quantity_error='가상 품목 수량을 확인해 주세요. 각 품목은 0~10개이며 적어도 한 품목은 1개 이상이어야 합니다.')
     if draft.get('scenario') is not None and draft['scenario'] != scenario:
         return error(409, '이미 확인한 수량과 다릅니다. 새 연습 화면에서 다시 선택해 주세요.')
     draft['scenario'] = scenario

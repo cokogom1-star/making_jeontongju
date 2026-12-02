@@ -3177,12 +3177,30 @@ def main():
                         for malformed in ({**basket, 'SYNTHETIC-CHEONGJU': '11'},
                                           {**basket, 'SYNTHETIC-CHEONGJU': '0', 'SYNTHETIC-TAKJU': '0'},
                                           {**basket, 'SYNTHETIC-CHEONGJU': '1.5'}):
-                            self.assertEqual(self.post(target, data=malformed).status_code, 400)
+                            with patch.object(customer_order, 'sandbox_database', side_effect=AssertionError('DB accessed')):
+                                invalid = self.post(target, data=malformed)
+                            self.assertEqual(invalid.status_code, 400)
+                            body = invalid.get_data(as_text=True)
+                            self.assertIn('id="quantity-error" role="alert"', body)
+                            self.assertIn('quantity-help quantity-error', body)
+                            self.assertIn('name="order_id" value="' + draft['id'] + '"', body)
+                            self.assertIn('name="SYNTHETIC-TAKJU" min="0" max="10" step="1" value="' + malformed['SYNTHETIC-TAKJU'] + '"', body)
+                            if malformed['SYNTHETIC-CHEONGJU'] not in ('0',):
+                                self.assertIn('name="SYNTHETIC-CHEONGJU" min="0" max="10" step="1" value=""', body)
                         duplicate = [('csrf', draft['csrf']), ('order_id', draft['id']),
                                      ('SYNTHETIC-CHEONGJU', '1'), ('SYNTHETIC-CHEONGJU', '2'),
                                      ('SYNTHETIC-TAKJU', '1')]
                         from werkzeug.datastructures import MultiDict
-                        self.assertEqual(self.post(target, data=MultiDict(duplicate)).status_code, 400)
+                        duplicated = self.post(target, data=MultiDict(duplicate))
+                        self.assertEqual(duplicated.status_code, 400)
+                        self.assertIn('name="SYNTHETIC-CHEONGJU" min="0" max="10" step="1" value=""',
+                                      duplicated.get_data(as_text=True))
+                        self.assertIn('name="SYNTHETIC-TAKJU" min="0" max="10" step="1" value="1"',
+                                      duplicated.get_data(as_text=True))
+                        injected = self.post(target, data={**basket, 'unknown': '<script>alert(1)</script>'})
+                        self.assertEqual(injected.status_code, 400)
+                        self.assertNotIn('<script>', injected.get_data(as_text=True))
+                        self.assertEqual(self.post(target, data={**basket, 'csrf': 'wrong'}).status_code, 403)
                         self.assertEqual(self.post(target, data=basket).status_code, 200)
                         with (patch.object(customer_order, 'sandbox_database', side_effect=AssertionError('DB accessed')),
                               patch.object(customer_order, 'order_snapshot', side_effect=AssertionError('DB read'))):
@@ -3196,6 +3214,9 @@ def main():
                                 'SYNTHETIC-CHEONGJU': 2, 'SYNTHETIC-TAKJU': 1}})
                         self.assertEqual(self.post(target, data={**basket,
                             'SYNTHETIC-CHEONGJU': '3'}).status_code, 409)
+                        locked_invalid = self.post(target, data={**basket, 'SYNTHETIC-CHEONGJU': '11'})
+                        self.assertEqual(locked_invalid.status_code, 409)
+                        self.assertNotIn('name="SYNTHETIC-CHEONGJU"', locked_invalid.get_data(as_text=True))
                         self.assertEqual(self.post('/order-rehearsal/confirm', data={
                             'csrf': 'wrong', 'order_id': draft['id']}).status_code, 403)
                         with psycopg.connect(isolated_dsn) as conn:
