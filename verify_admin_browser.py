@@ -523,6 +523,8 @@ def main():
                     private_ok(navigation.value)
                     check(page, '가상 수량 확인')
                     assert '가상 청주 · 2개' in page.locator('main').inner_text()
+                    assert '직접 입력하거나 기록 주소를 열어도 조회할 수 없습니다' in page.locator('main').inner_text()
+                    assert page.get_by_role('alert').count() == 0
                     before_second_tab = saved_rows(customer_database)
                     second_tab = context.new_page()
                     second_tab.route('**/*', local_only)
@@ -654,6 +656,7 @@ def main():
                     private_ok(page.goto(base + '/order-rehearsal'))
                     check(page, '가상 수량 확인')
                     assert '이 ID의 가상 주문이 기록되었습니다.' in page.locator('main').inner_text()
+                    assert '최근 기록한 가상 주문 ID 8개만 이 브라우저에서 계속 조회할 수 있습니다' in page.locator('main').inner_text()
                     recent = page.get_by_role('link', name=fictional_id)
                     assert recent.count() == 1
                     assert recent.get_attribute('href') == f'/order-rehearsal/{fictional_id}/receipt'

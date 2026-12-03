@@ -1,5 +1,25 @@
 # Handoff
 
+## Bounded fictional customer receipt access
+
+The customer rehearsal keeps permission to look up only the eight most recently
+confirmed fictional IDs in its signed browser session. Before confirmation, the
+review explains that recording a ninth or later ID removes the oldest ID from
+both manual lookup and direct receipt access, even if the visitor copied the
+URL. The same warning appears when the session is at capacity, including on a
+same-ID retry after an ambiguous database error. Fresh-start and recent-list
+copy now state the eight-ID limit. Eviction changes browser-session permission;
+it does not delete the saved sandbox record. The display bound and ownership
+bound are separate constants, and the capacity warning counts valid owned IDs
+independently of the display list.
+
+The disposable verifier confirms disclosure before the ninth write, loss of
+both access paths for the oldest ID, access to the newest eight, preservation of
+the database row, idempotent retry, and bounded cookie size. The 320 px browser
+rehearsal checks the warning copy on the review screen. No live order or provider
+flow is involved. Local syntax and diff checks passed; exact-head PostgreSQL
+and browser CI are still required before promotion.
+
 ## Customer rehearsal database error recovery
 
 The fictional customer confirmation and receipt routes now treat all
@@ -15,10 +35,8 @@ and checks the response, retained draft, and unchanged five ledgers. This does
 not change programmer-error handling outside `psycopg.Error` or establish
 database availability. Exact-head CI is required before promotion.
 
-The browser session currently retains ownership of at most eight confirmed
-fictional IDs. The ninth confirmation evicts the oldest receipt and lookup
-permission; this remains a separate retention-policy/UI issue. The recent
-list's eight-link display bound does not by itself explain that access limit.
+The eight-ID ownership limit and its visitor-facing disclosure are described
+above.
 
 ## Recover from fictional customer quantity errors
 

@@ -13,6 +13,7 @@ from test_orders import SCENARIO_ITEMS, TRACKING_STYLE, order_snapshot, record_t
 bp = Blueprint('customer_order', __name__)
 ID = re.compile(r'TEST-[0-9a-f]{32}\Z')
 MAX_OWNED = 8
+MAX_RECENT_DISPLAY = 8
 STATUS_GUIDANCE = {
     'TEST_CREATED': '가상 주문이 기록되었습니다. 아직 준비 단계로 바뀌지 않았습니다.',
     'TEST_PREPARED': '관리자가 가상 준비 완료를 기록했습니다. 실제 상품 준비는 아닙니다.',
@@ -85,6 +86,8 @@ PAGE = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 {% else %}<p>확인한 가상 수량입니다. 저장 여부가 불확실하다면 이 ID의 기록을 먼저 조회한 뒤 같은 요청을 다시 시도하세요.</p>{% endif %}
 <ul>{% for item in items %}<li>{{item.name}} · {{item.quantity}}개</li>{% endfor %}</ul>
 {% if not draft_confirmed %}
+<p>이 브라우저에서는 최근 기록한 가상 주문 ID 8개만 조회할 수 있습니다. 9개 이상 기록하면 가장 오래된 ID를 직접 입력하거나 기록 주소를 열어도 조회할 수 없습니다. 저장된 가상 기록은 삭제되지 않습니다.</p>
+{% if retention_at_capacity %}<p role="alert">이번 가상 주문을 기록하면 가장 오래된 ID의 조회 권한이 사라집니다.</p>{% endif %}
 <form method="post" action="{{url_for('customer_order.confirm')}}">
 <input type="hidden" name="csrf" value="{{draft.csrf}}"><input type="hidden" name="order_id" value="{{draft.id}}">
 <button>이 가상 주문 기록</button></form>{% endif %}
@@ -102,6 +105,8 @@ PAGE = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <p>{{guidance}}</p>{% if order_id %}<p>가상 기록 ID: <strong>{{order_id}}</strong></p>
 <p><a href="{{url_for('customer_order.receipt', order_id=order_id)}}">이 ID의 기록 다시 확인</a></p>{% endif %}
 {% if retry_draft %}<form method="post" action="{{url_for('customer_order.confirm')}}">
+<p>이 브라우저에서는 최근 기록한 가상 주문 ID 8개만 조회할 수 있습니다. 9개 이상 기록하면 가장 오래된 ID는 직접 입력하거나 기록 주소를 열어도 조회할 수 없습니다. 저장된 가상 기록은 삭제되지 않습니다.</p>
+{% if retention_at_capacity %}<p role="alert">재시도가 완료되어 이 ID를 조회할 수 있게 되면 가장 오래된 ID의 조회 권한이 사라집니다.</p>{% endif %}
 <input type="hidden" name="csrf" value="{{retry_draft.csrf}}"><input type="hidden" name="order_id" value="{{retry_draft.id}}">
 <button>같은 가상 기록 요청 다시 시도</button></form>{% endif %}
 {% endif %}
@@ -111,12 +116,12 @@ PAGE = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <button>기록 조회</button></form>{% endif %}
 {% if stage in ('choose', 'review') and recent_ids %}<section aria-labelledby="recent-orders-heading">
 <h2 id="recent-orders-heading">이 브라우저의 최근 가상 주문</h2>
-<p>이 브라우저에서 기록한 ID만 표시합니다. 각 링크에서 최신 가상 상태를 확인할 수 있습니다.</p>
+<p>이 브라우저에서 최근 기록한 ID 8개만 표시하며 조회할 수 있습니다. 각 링크에서 최신 가상 상태를 확인할 수 있습니다.</p>
 <ul>{% for order_id in recent_ids %}<li><a href="{{url_for('customer_order.receipt', order_id=order_id)}}">{{order_id}}</a></li>{% endfor %}</ul>
 </section>{% endif %}
 {% if fresh_csrf %}<form method="post" action="{{url_for('customer_order.new')}}">
 <input type="hidden" name="csrf" value="{{fresh_csrf}}">
-<p>새 연습을 시작하면 현재 선택한 가상 수량과 ID가 바뀝니다. 이미 기록한 ID는 계속 조회할 수 있습니다.</p>
+<p>새 연습을 시작하면 현재 선택한 가상 수량과 ID가 바뀝니다. 최근 기록한 가상 주문 ID 8개만 이 브라우저에서 계속 조회할 수 있습니다.</p>
 <button>새 가상 주문 연습 시작</button></form>
 {% else %}<p><a href="{{url_for('customer_order.start')}}">새 연습 시작</a></p>{% endif %}
 </main></body></html>''')
@@ -125,7 +130,8 @@ PAGE = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 def show(title, stage, status=200, **values):
     draft = current_draft()
     return render_template_string(PAGE, title=title, stage=stage,
-                                  fresh_csrf=draft['csrf'] if draft else None, **values), status
+                                  fresh_csrf=draft['csrf'] if draft else None,
+                                  retention_at_capacity=retention_at_capacity(draft), **values), status
 
 
 def current_draft():
@@ -199,9 +205,17 @@ def recent_order_ids():
     for order_id in reversed(owned):
         if isinstance(order_id, str) and ID.fullmatch(order_id) and order_id not in recent:
             recent.append(order_id)
-            if len(recent) == MAX_OWNED:
+            if len(recent) == MAX_RECENT_DISPLAY:
                 break
     return recent
+
+
+def retention_at_capacity(draft):
+    owned = session.get('customer_order_ids', [])
+    if not draft or not isinstance(owned, list):
+        return False
+    valid = {order_id for order_id in owned if isinstance(order_id, str) and ID.fullmatch(order_id)}
+    return draft['id'] not in valid and len(valid) >= MAX_OWNED
 
 
 def draft_confirmed(draft):

@@ -3368,6 +3368,61 @@ def main():
                     with patch.dict(os.environ, {**sandbox_env, 'STORE_LIVE': 'true'}):
                         self.assertEqual(self.get('/order-rehearsal').status_code, 404)
 
+                def test_customer_confirmed_id_retention_is_disclosed_before_eviction(self):
+                    import customer_order
+                    sandbox_env = {'CUSTOMER_ORDER_REHEARSAL_ENABLED': 'true',
+                                   'CUSTOMER_REHEARSAL_DATABASE_URL': isolated_dsn,
+                                   'DATABASE_URL': make_conninfo(dsn, dbname='ourisul_production_not_connected')}
+                    ids = []
+                    with patch.dict(os.environ, sandbox_env):
+                        for index in range(customer_order.MAX_OWNED + 1):
+                            self.assertEqual(self.get('/order-rehearsal').status_code, 200)
+                            with self.client.session_transaction() as sess:
+                                draft = dict(sess['customer_draft'])
+                            ids.append(draft['id'])
+                            review = self.post('/order-rehearsal/review', data={
+                                'csrf': draft['csrf'], 'order_id': draft['id'],
+                                'SYNTHETIC-CHEONGJU': '1', 'SYNTHETIC-TAKJU': '0'})
+                            self.assertEqual(review.status_code, 200)
+                            body = review.get_data(as_text=True)
+                            self.assertIn('직접 입력하거나 기록 주소를 열어도 조회할 수 없습니다', body)
+                            if index == customer_order.MAX_OWNED:
+                                self.assertIn('role="alert">이번 가상 주문을 기록하면', body)
+                                with patch.object(customer_order, 'record_test_order',
+                                                  side_effect=psycopg.ProgrammingError('private statement detail')):
+                                    retry = self.post('/order-rehearsal/confirm', data={
+                                        'csrf': draft['csrf'], 'order_id': draft['id']})
+                                self.assertEqual(retry.status_code, 503)
+                                self.assertIn('role="alert">재시도가 완료되어 이 ID를 조회할 수 있게 되면',
+                                              retry.get_data(as_text=True))
+                                self.assertNotIn('private statement detail', retry.get_data(as_text=True))
+                            else:
+                                self.assertNotIn('role="alert">이번 가상 주문을 기록하면', body)
+                            confirmed = self.post('/order-rehearsal/confirm', data={
+                                'csrf': draft['csrf'], 'order_id': draft['id']})
+                            self.assertEqual(confirmed.status_code, 303)
+                            if index < customer_order.MAX_OWNED:
+                                self.assertIn('계속 조회할 수 있습니다', self.get('/order-rehearsal').get_data(as_text=True))
+                                fresh = self.post('/order-rehearsal/new', data={'csrf': draft['csrf']})
+                                self.assertEqual(fresh.status_code, 303)
+                        with self.client.session_transaction() as sess:
+                            self.assertEqual(sess['customer_order_ids'], ids[1:])
+                        self.assertEqual(self.get('/order-rehearsal/lookup?order_id=' + ids[0]).status_code, 404)
+                        self.assertEqual(self.get('/order-rehearsal/' + ids[0] + '/receipt').status_code, 404)
+                        for order_id in ids[1:]:
+                            self.assertEqual(self.get('/order-rehearsal/lookup?order_id=' + order_id).status_code, 303)
+                            self.assertEqual(self.get('/order-rehearsal/' + order_id + '/receipt').status_code, 200)
+                        self.assertEqual(self.post('/order-rehearsal/confirm', data={
+                            'csrf': draft['csrf'], 'order_id': draft['id']}).status_code, 303)
+                        with self.client.session_transaction() as sess:
+                            self.assertEqual(sess['customer_order_ids'], ids[1:])
+                        with psycopg.connect(isolated_dsn) as conn:
+                            self.assertEqual(conn.execute('SELECT count(*) FROM ourisul_test_orders WHERE order_id=%s',
+                                                          (ids[0],)).fetchone()[0], 1)
+                        cookie = confirmed.headers.get('Set-Cookie', '')
+                        self.assertTrue(cookie)
+                        self.assertLess(len(cookie), 4096)
+
             class Results(unittest.TextTestResult):
                 def addSuccess(self, test):
                     super().addSuccess(test)
