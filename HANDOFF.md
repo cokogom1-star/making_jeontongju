@@ -1,5 +1,25 @@
 # Handoff
 
+## Customer rehearsal database error recovery
+
+The fictional customer confirmation and receipt routes now treat all
+`psycopg.Error` subclasses as datastore failures. A statement or schema error
+gets the same private HTTP 503 recovery as a connection error, rather than
+falling through to the application's generic 502 handler. Confirmation keeps
+the signed-session draft, exact ID, and reviewed basket so the visitor can
+check the record and retry the same request. Receipt recovery links back to
+that exact ID. Neither response includes database exception text. Existing
+CSRF checks and private response headers remain in place. The
+disposable verifier injects a non-connection `ProgrammingError` in both paths
+and checks the response, retained draft, and unchanged five ledgers. This does
+not change programmer-error handling outside `psycopg.Error` or establish
+database availability. Exact-head CI is required before promotion.
+
+The browser session currently retains ownership of at most eight confirmed
+fictional IDs. The ninth confirmation evicts the oldest receipt and lookup
+permission; this remains a separate retention-policy/UI issue. The recent
+list's eight-link display bound does not by itself explain that access limit.
+
 ## Recover from fictional customer quantity errors
 
 An unreviewed `/order-rehearsal/review` POST with invalid quantities now returns
