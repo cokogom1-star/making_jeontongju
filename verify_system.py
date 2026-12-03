@@ -3240,6 +3240,19 @@ def main():
                         with psycopg.connect(isolated_dsn) as conn:
                             self.assertIsNone(conn.execute('SELECT order_id FROM ourisul_test_orders WHERE order_id=%s',
                                                            (draft['id'],)).fetchone())
+                        with patch.object(customer_order, 'record_test_order',
+                                          side_effect=psycopg.ProgrammingError('private statement detail')):
+                            unavailable = self.post('/order-rehearsal/confirm', data={
+                                'csrf': draft['csrf'], 'order_id': draft['id']})
+                        self.assertEqual(unavailable.status_code, 503)
+                        self.assertNotIn('private statement detail', unavailable.get_data(as_text=True))
+                        self.assertIn(f'name="order_id" value="{draft["id"]}"', unavailable.get_data(as_text=True))
+                        self.assertIn('같은 가상 기록 요청 다시 시도', unavailable.get_data(as_text=True))
+                        with self.client.session_transaction() as sess:
+                            self.assertEqual(sess['customer_draft']['id'], draft['id'])
+                        with psycopg.connect(isolated_dsn) as conn:
+                            self.assertIsNone(conn.execute('SELECT order_id FROM ourisul_test_orders WHERE order_id=%s',
+                                                           (draft['id'],)).fetchone())
                         confirmed = self.post('/order-rehearsal/confirm', data={
                             'csrf': draft['csrf'], 'order_id': draft['id']})
                         self.assertEqual(confirmed.status_code, 303)
@@ -3283,6 +3296,19 @@ def main():
                                 'ourisul_test_orders', 'ourisul_test_order_item', 'ourisul_test_order_state',
                                 'ourisul_test_order_event', 'ourisul_order_notice'))
                         self.assertEqual(after_refresh, before_refresh)
+                        with patch.object(customer_order, 'order_snapshot',
+                                          side_effect=psycopg.ProgrammingError('private statement detail')):
+                            failed_read = self.get(receipt)
+                        self.assertEqual(failed_read.status_code, 503)
+                        self.assertNotIn('private statement detail', failed_read.get_data(as_text=True))
+                        self.assertIn(f'href="{receipt}">이 ID의 기록 다시 확인</a>',
+                                      failed_read.get_data(as_text=True))
+                        with psycopg.connect(isolated_dsn) as conn:
+                            after_failed_read = tuple(conn.execute('SELECT count(*) FROM ' + table + ' WHERE order_id=%s',
+                                (draft['id'],)).fetchone()[0] for table in (
+                                'ourisul_test_orders', 'ourisul_test_order_item', 'ourisul_test_order_state',
+                                'ourisul_test_order_event', 'ourisul_order_notice'))
+                        self.assertEqual(after_failed_read, before_refresh)
                         second = app.test_client()
                         self.assertEqual(second.get(receipt, base_url='https://localhost').status_code, 404)
                         self.assertEqual(second.get('/order-rehearsal/lookup?order_id=' + draft['id'],

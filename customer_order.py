@@ -265,7 +265,7 @@ def confirm():
     order_id = draft['id']
     try:
         record_test_order(order_id, connect=sandbox_database, scenario=draft['scenario'])
-    except psycopg.OperationalError:
+    except psycopg.Error:
         # Commit may have succeeded. Retain exactly the same ID and basket.
         return error(503, '저장 여부를 확인할 수 없습니다. 이 ID의 기록을 먼저 확인한 뒤 같은 요청을 다시 제출하세요.',
                      order_id, retry_confirm=True)
@@ -294,7 +294,7 @@ def receipt(order_id):
         return error(404, '이 브라우저에서 만든 가상 기록만 조회할 수 있습니다.')
     try:
         snapshot = order_snapshot(order_id, connect=sandbox_database)
-    except (psycopg.OperationalError, ValueError):
+    except (psycopg.Error, ValueError):
         return error(503, '지금 기록을 조회할 수 없습니다. 잠시 후 같은 ID로 다시 확인해 주세요.', order_id)
     if snapshot is None:
         return error(404, '기록이 확인되지 않습니다. 저장을 시도했다면 같은 요청을 다시 제출해 주세요.', order_id)
