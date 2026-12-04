@@ -1,5 +1,21 @@
 # Handoff
 
+## Synthetic sender database host guard
+
+The exact-ID synthetic Slack sender now rejects `VERIFY_DATABASE_URL` values
+with `hostaddr` or comma-separated hosts before opening a connection. It also
+rejects inherited `PGHOSTADDR` and `PGSERVICE`, and inherited `PGPORT` when the
+DSN has no explicit port. libpq can use these settings to select a different
+network destination despite a different DSN `host`, or fall back across a host
+list. It rejects a `DATABASE_URL` comparison target with `hostaddr`, multiple
+hosts, or `service`, and compares effective ports when `PGPORT` supplies a
+missing production port. The disposable verifier checks rejection without a
+connection or HTTP request, and acceptance of an explicit-port DSN despite
+inherited `PGPORT` when the hosts differ. This narrows permitted CLI target
+selection; a test/verify name and single host do not independently prove that
+the target is disposable or resolve DNS aliases. No webhook or live Slack
+receipt was tested by this change; exact-head CI is required.
+
 ## Bounded fictional customer receipt access
 
 The customer rehearsal keeps permission to look up only the eight most recently
