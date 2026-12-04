@@ -2673,6 +2673,48 @@ def main():
                         with self.assertRaisesRegex(ValueError, 'must differ'):
                             send_synthetic_orders.run(['--pending'])
 
+                def test_synthetic_sender_rejects_ambiguous_database_hosts_before_connect(self):
+                    production = 'postgresql://prod@localhost/ourisul_test'
+                    verify = 'postgresql://verify@distinct.invalid/ourisul_test'
+                    unsafe = (
+                        (verify + '?hostaddr=127.0.0.1', {}),
+                        ('postgresql://verify@distinct.invalid,localhost/ourisul_test', {}),
+                        (verify, {'PGHOSTADDR': '127.0.0.1'}),
+                        (verify, {'PGSERVICE': 'unexpected-service'}),
+                        (verify, {'PGPORT': '5433'}),
+                    )
+                    with patch.object(send_synthetic_orders.psycopg, 'connect',
+                                      side_effect=AssertionError('Database connection attempted')) as connect:
+                        for dsn, defaults in unsafe:
+                            with self.subTest(dsn=dsn, defaults=defaults), patch.dict(os.environ, {
+                                'VERIFY_DATABASE_URL': dsn, 'DATABASE_URL': production, **defaults,
+                            }, clear=True):
+                                with self.assertRaisesRegex(ValueError, 'one explicit host without target overrides'):
+                                    send_synthetic_orders.run(['--pending'])
+                        with patch.dict(os.environ, {
+                            'VERIFY_DATABASE_URL': 'postgresql://verify@distinct.invalid:5432/ourisul_test',
+                            'DATABASE_URL': production, 'PGPORT': '5433',
+                        }, clear=True):
+                            self.assertTrue(callable(send_synthetic_orders._verify_database()))
+                        for production_dsn in (
+                            'postgresql://prod@distinct.invalid/ourisul_test?hostaddr=127.0.0.1',
+                            'postgresql://prod@distinct.invalid,localhost/ourisul_test',
+                            'postgresql://prod@distinct.invalid/ourisul_test?service=unexpected-service',
+                        ):
+                            with self.subTest(production_dsn=production_dsn), patch.dict(os.environ, {
+                                'VERIFY_DATABASE_URL': 'postgresql://verify@localhost/ourisul_test',
+                                'DATABASE_URL': production_dsn,
+                            }, clear=True):
+                                with self.assertRaisesRegex(ValueError, 'DATABASE_URL target is ambiguous'):
+                                    send_synthetic_orders.run(['--pending'])
+                        with patch.dict(os.environ, {
+                            'VERIFY_DATABASE_URL': 'postgresql://verify@localhost:5433/ourisul_test',
+                            'DATABASE_URL': production, 'PGPORT': '5433',
+                        }, clear=True):
+                            with self.assertRaisesRegex(ValueError, 'must differ'):
+                                send_synthetic_orders.run(['--pending'])
+                        connect.assert_not_called()
+
                 def test_payment_amount_approval_and_duplicate(self):
                     order = self.create_payment()
                     args = {'orderId': order, 'paymentKey': 'synthetic-key', 'amount': '999'}

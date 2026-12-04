@@ -20,13 +20,23 @@ def _verify_database():
     if not dsn:
         raise ValueError('VERIFY_DATABASE_URL is required; no DATABASE_URL fallback')
     info = conninfo_to_dict(dsn)
+    # libpq can use hostaddr instead of host, an inherited service or port,
+    # or fall back across a host list. Reject ambiguous effective targets.
+    if (info.get('hostaddr') or ',' in info.get('host', '')
+            or os.environ.get('PGHOSTADDR') or os.environ.get('PGSERVICE')
+            or (not info.get('port') and os.environ.get('PGPORT'))):
+        raise ValueError('Verification database requires one explicit host without target overrides')
     if (not any(part in info.get('dbname', '').lower() for part in ('verify', 'test'))
             or not info.get('host') or not info.get('user') or info.get('service')):
         raise ValueError('Explicit disposable test/verify database host and user required')
     production_dsn = os.environ.get('DATABASE_URL')
     if production_dsn:
         production = conninfo_to_dict(production_dsn)
-        identity = lambda item: (item.get('host'), item.get('port', '5432'), item.get('dbname'))
+        if (production.get('hostaddr') or ',' in production.get('host', '')
+                or production.get('service')):
+            raise ValueError('DATABASE_URL target is ambiguous for verification')
+        identity = lambda item: (item.get('host'), item.get('port') or os.environ.get('PGPORT') or '5432',
+                                 item.get('dbname'))
         if identity(info) == identity(production):
             raise ValueError('Verification database must differ from DATABASE_URL')
     return lambda: psycopg.connect(dsn, connect_timeout=10)
