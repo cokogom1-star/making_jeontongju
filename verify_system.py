@@ -3317,6 +3317,10 @@ def main():
                         self.assertIn('같은 가상 기록 요청 다시 시도', unavailable.get_data(as_text=True))
                         with self.client.session_transaction() as sess:
                             self.assertEqual(sess['customer_draft']['id'], draft['id'])
+                        with patch.object(customer_order, 'order_snapshot', return_value=None):
+                            missing_receipt = self.get('/order-rehearsal/' + draft['id'] + '/receipt')
+                        self.assertEqual(missing_receipt.status_code, 404)
+                        self.assertNotIn('상태 조회 시각:', missing_receipt.get_data(as_text=True))
                         with psycopg.connect(isolated_dsn) as conn:
                             self.assertIsNone(conn.execute('SELECT order_id FROM ourisul_test_orders WHERE order_id=%s',
                                                            (draft['id'],)).fetchone())
@@ -3324,7 +3328,9 @@ def main():
                             'csrf': draft['csrf'], 'order_id': draft['id']})
                         self.assertEqual(confirmed.status_code, 303)
                         receipt = confirmed.headers['Location']
-                        shown = self.get(receipt)
+                        with patch.object(customer_order, 'datetime') as clock:
+                            clock.now.return_value = datetime(2026, 12, 4, 15, 30, 4, tzinfo=timezone.utc)
+                            shown = self.get(receipt)
                         self.assertEqual(shown.status_code, 200)
                         resumed = self.get('/order-rehearsal').get_data(as_text=True)
                         self.assertIn('이 ID의 가상 주문이 기록되었습니다.', resumed)
@@ -3333,6 +3339,9 @@ def main():
                         self.assertIn('가상 주문이 기록되었습니다.', shown.get_data(as_text=True))
                         self.assertIn(f'href="/order-rehearsal/{draft["id"]}/receipt">이 ID의 최신 가상 상태 다시 확인</a>',
                                       shown.get_data(as_text=True))
+                        self.assertIn('<time datetime="2026-12-05T00:30:04+09:00">2026-12-05 00:30:04 KST (한국 표준시)</time>',
+                                      shown.get_data(as_text=True))
+                        self.assertIn('이 화면은 자동으로 갱신되지 않습니다.', shown.get_data(as_text=True))
                         self.assertNotIn('Slack', shown.get_data(as_text=True))
                         self.assertNotIn('request_key', shown.get_data(as_text=True))
                         self.assertEqual(shown.headers['Cache-Control'], 'no-store')
@@ -3353,10 +3362,15 @@ def main():
                                 (draft['id'],)).fetchone()[0] for table in (
                                 'ourisul_test_orders', 'ourisul_test_order_item', 'ourisul_test_order_state',
                                 'ourisul_test_order_event', 'ourisul_order_notice'))
-                        updated = self.get(receipt).get_data(as_text=True)
+                        with patch.object(customer_order, 'datetime') as clock:
+                            clock.now.return_value = datetime(2026, 12, 4, 15, 31, 8, tzinfo=timezone.utc)
+                            updated = self.get(receipt).get_data(as_text=True)
                         self.assertIn('TEST_PREPARED', updated)
                         self.assertIn('가상 준비 완료를 기록했습니다.', updated)
                         self.assertNotIn('TEST_SHIPPED', updated)
+                        self.assertIn('<time datetime="2026-12-05T00:31:08+09:00">2026-12-05 00:31:08 KST (한국 표준시)</time>',
+                                      updated)
+                        self.assertNotIn('2026-12-05 00:30:04 KST', updated)
                         with psycopg.connect(isolated_dsn) as conn:
                             after_refresh = tuple(conn.execute('SELECT count(*) FROM ' + table + ' WHERE order_id=%s',
                                 (draft['id'],)).fetchone()[0] for table in (
@@ -3368,6 +3382,7 @@ def main():
                             failed_read = self.get(receipt)
                         self.assertEqual(failed_read.status_code, 503)
                         self.assertNotIn('private statement detail', failed_read.get_data(as_text=True))
+                        self.assertNotIn('상태 조회 시각:', failed_read.get_data(as_text=True))
                         self.assertIn(f'href="{receipt}">이 ID의 기록 다시 확인</a>',
                                       failed_read.get_data(as_text=True))
                         with psycopg.connect(isolated_dsn) as conn:
@@ -3377,7 +3392,9 @@ def main():
                                 'ourisul_test_order_event', 'ourisul_order_notice'))
                         self.assertEqual(after_failed_read, before_refresh)
                         second = app.test_client()
-                        self.assertEqual(second.get(receipt, base_url='https://localhost').status_code, 404)
+                        outsider = second.get(receipt, base_url='https://localhost')
+                        self.assertEqual(outsider.status_code, 404)
+                        self.assertNotIn('상태 조회 시각:', outsider.get_data(as_text=True))
                         self.assertEqual(second.get('/order-rehearsal/lookup?order_id=' + draft['id'],
                                                     base_url='https://localhost').status_code, 404)
                         self.assertEqual(second.post('/admin/orders/test/' + draft['id'] + '/history',

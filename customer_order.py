@@ -3,6 +3,7 @@
 import os
 import re
 import secrets
+from datetime import datetime, timedelta, timezone
 
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
@@ -20,6 +21,7 @@ STATUS_GUIDANCE = {
     'TEST_SHIPPED': '관리자가 가상 발송 처리를 기록했습니다. 실제 택배 발송은 아닙니다.',
     'TEST_DELIVERED': '관리자가 가상 배송 완료를 기록했습니다. 실제 수령 확인은 아닙니다.',
 }
+KST = timezone(timedelta(hours=9))
 
 
 def enabled():
@@ -96,6 +98,8 @@ PAGE = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <ul>{% for item in snapshot['items'] %}<li>{{item.name}} · {{item.quantity}}개</li>{% endfor %}</ul>
 <p>시연 상태: <strong>{{snapshot.status}}</strong></p>
 <p>{{status_guidance}}</p>
+<p>상태 조회 시각: <time datetime="{{checked_at.isoformat(timespec='seconds')}}">{{checked_at.strftime('%Y-%m-%d %H:%M:%S')}} KST (한국 표준시)</time></p>
+<p>이 화면은 자동으로 갱신되지 않습니다. 상태가 달라졌을 수 있으니 다시 확인해 주세요.</p>
 <p><a href="{{url_for('customer_order.receipt', order_id=snapshot.order_id)}}">이 ID의 최신 가상 상태 다시 확인</a></p>
 <h2>가상 상태 이력</h2><ol>{% for event in snapshot.events %}
 <li>{{event.to_status}}<small>버전 {{event.version}} · {{event.created_at}}</small></li>
@@ -313,4 +317,5 @@ def receipt(order_id):
     if snapshot is None:
         return error(404, '기록이 확인되지 않습니다. 저장을 시도했다면 같은 요청을 다시 제출해 주세요.', order_id)
     return show('가상 주문 기록', 'receipt', snapshot=snapshot,
+                checked_at=datetime.now(timezone.utc).astimezone(KST),
                 status_guidance=STATUS_GUIDANCE.get(snapshot['status'], '가상 상태 기록을 확인해 주세요.'))
