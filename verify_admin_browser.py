@@ -553,6 +553,12 @@ def main():
                     customer_created = saved_rows(customer_database)
                     assert page.locator('main strong').last.inner_text() == 'TEST_CREATED'
                     assert '가상 주문이 기록되었습니다.' in page.locator('main').inner_text()
+                    assert '이 화면은 자동으로 갱신되지 않습니다.' in page.locator('main').inner_text()
+                    receipt_time = page.locator('main time[datetime]')
+                    assert receipt_time.count() == 1
+                    assert 'KST (한국 표준시)' in receipt_time.inner_text()
+                    initial_read_at = datetime.fromisoformat(receipt_time.get_attribute('datetime'))
+                    assert initial_read_at.utcoffset() == timedelta(hours=9)
                     assert page.locator('ol li').count() == 1
 
                     # Drive this same customer-owned ID through the exact-ID sender.
@@ -635,6 +641,13 @@ def main():
                     check(page, '가상 주문 기록')
                     assert page.locator('main strong').last.inner_text() == 'TEST_DELIVERED'
                     assert '실제 수령 확인은 아닙니다.' in page.locator('main').inner_text()
+                    assert '이 화면은 자동으로 갱신되지 않습니다.' in page.locator('main').inner_text()
+                    receipt_time = page.locator('main time[datetime]')
+                    assert receipt_time.count() == 1
+                    assert 'KST (한국 표준시)' in receipt_time.inner_text()
+                    final_read_at = datetime.fromisoformat(receipt_time.get_attribute('datetime'))
+                    assert final_read_at.utcoffset() == timedelta(hours=9)
+                    assert final_read_at >= initial_read_at
                     assert [entry.inner_text().split('버전')[0].strip()
                             for entry in page.locator('ol li').all()] == [
                                 'TEST_CREATED', 'TEST_PREPARED', 'TEST_SHIPPED', 'TEST_DELIVERED']

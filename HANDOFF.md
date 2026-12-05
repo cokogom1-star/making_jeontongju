@@ -991,6 +991,25 @@ invalid inputs and mocked provider/database access. The full PostgreSQL
 verifier requires an explicit disposable `VERIFY_DATABASE_URL`; none was
 available in this workspace. A browser accessibility pass remains separate.
 
+## Customer rehearsal receipt freshness
+
+The session-owned fictional order receipt now shows when its current status was
+read, with an explicit KST (UTC+09:00) timestamp in a semantic `<time>` element.
+It states that an open page does not update automatically and keeps the same-ID
+manual reload link. The timestamp is generated only after a successful snapshot
+read; it is the page's read time, not a status-change or delivery time. Missing,
+unavailable, and unauthorized receipts do not claim a read time. The route
+continues to use the sandbox database and private no-store/no-referrer response
+headers, and reloading performs no write. The PostgreSQL verifier uses a fixed
+UTC clock crossing the KST date boundary, then advances a simulated status and
+checks a later same-ID read time, status, unchanged ledger counts, and absence
+of the read-time label on recovery and outsider pages. Local syntax and diff
+checks and a mocked Flask receipt smoke pass. The 320 px Chromium verifier
+also checks the labeled KST `<time>`, refresh guidance, and a later same-ID
+receipt after simulated status changes. The full isolated PostgreSQL and
+Chromium verifiers need a disposable
+`VERIFY_DATABASE_URL` and must run on the exact PR revision in CI before merge.
+
 ## Remaining product work
 
 - Design each menu page beyond the current public landing/catalog pages.
