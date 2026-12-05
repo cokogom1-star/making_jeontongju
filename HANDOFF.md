@@ -1,5 +1,24 @@
 # Handoff
 
+## Homepage fictional order and delivery preview
+
+When the separate customer rehearsal is enabled and the store is not live, the
+homepage now shows a four-stage fictional order and delivery preview immediately
+after the product section, including when product data is unavailable. It links
+to the existing customer rehearsal and explicitly says that no real order,
+payment, product preparation, carrier shipment, or delivery occurs. The preview
+does not read a database or change any saved status. It is hidden when the
+rehearsal or synthetic-order feature is disabled, or `STORE_LIVE=true`.
+
+The disposable verifier checks the gate, stage copy, link, placement, and no
+database access. The 320 px Chromium rehearsal checks the mobile width, preview,
+keyboard navigation, and unchanged five synthetic ledgers on the homepage.
+Local syntax and diff checks passed; exact-head disposable PostgreSQL and
+browser CI must pass before promotion. A real Slack webhook check and exact-ID
+send remain blocked by absent `SLACK_TEST_ORDER_WEBHOOK_URL` and
+`VERIFY_DATABASE_URL` here, and no live provider or order send is part of this
+change. Live catalog OAuth HTTP 400 diagnosis remains separate and unresolved.
+
 ## Synthetic sender database host guard
 
 The exact-ID synthetic Slack sender now rejects `VERIFY_DATABASE_URL` values

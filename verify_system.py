@@ -3199,6 +3199,31 @@ def main():
                     self.assertEqual(self.get('/taste-explorer?aroma=fruit').status_code, 400)
                     self.assertEqual(self.get('/taste-explorer?category=beer').status_code, 400)
 
+                def test_homepage_fictional_delivery_preview_gate(self):
+                    import customer_order
+                    sandbox_env = {'CUSTOMER_ORDER_REHEARSAL_ENABLED': 'true',
+                                   'CUSTOMER_REHEARSAL_DATABASE_URL': isolated_dsn,
+                                   'DATABASE_URL': make_conninfo(dsn, dbname='ourisul_production_not_connected')}
+                    with patch('app.products_for_page', return_value=([], '상품 정보를 불러오지 못했습니다.', False)), \
+                            patch.object(customer_order.psycopg, 'connect', side_effect=AssertionError('DB accessed')):
+                        self.assertNotIn('id="rehearsal-preview"', self.get('/').get_data(as_text=True))
+                        with patch.dict(os.environ, sandbox_env):
+                            page = self.get('/')
+                            self.assertEqual(page.status_code, 200)
+                            body = page.get_data(as_text=True)
+                            self.assertIn('id="rehearsal-preview"', body)
+                            self.assertLess(body.index('id="shop"'), body.index('id="rehearsal-preview"'))
+                            self.assertEqual(body.count('class="rehearsal-stages"'), 1)
+                            for label in ('가상 주문 기록', '가상 준비 완료', '가상 발송 처리', '가상 배송 완료'):
+                                self.assertIn(label, body)
+                            self.assertIn('실제 주문·결제·상품 준비·택배 발송·배송과 연결되지 않습니다.', body)
+                            self.assertIn('href="/order-rehearsal">가상 주문·배송 단계 연습하기', body)
+                            for off in ({'CUSTOMER_ORDER_REHEARSAL_ENABLED': 'false'},
+                                        {'SYNTHETIC_ORDER_TEST_ENABLED': 'false'},
+                                        {'STORE_LIVE': 'true'}):
+                                with patch.dict(os.environ, off):
+                                    self.assertNotIn('id="rehearsal-preview"', self.get('/').get_data(as_text=True))
+
                 def test_customer_fictional_order_review_receipt_and_isolation(self):
                     import customer_order
                     # The public route must never use the application's primary DB.
