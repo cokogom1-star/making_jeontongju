@@ -493,9 +493,17 @@ def main():
                 customer_database = lambda: psycopg.connect(isolated_dsn, connect_timeout=10)
                 with patch.dict(os.environ, sandbox_env), patch('app.products_for_page',
                                                                return_value=([], None, False)):
+                    before_landing = saved_rows(customer_database)
                     landing = page.goto(base + '/')
                     assert landing.status == 200
-                    link = page.get_by_role('link', name='가상 주문 흐름 연습')
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                    preview = page.locator('#rehearsal-preview')
+                    assert preview.get_by_role('heading', name='가상 주문과 배송 상태 연습').count() == 1
+                    assert preview.locator('ol li').count() == 4
+                    assert '실제 주문·결제·상품 준비·택배 발송·배송과 연결되지 않습니다.' in preview.inner_text()
+                    assert page.get_by_role('link', name='가상 주문 흐름 연습').count() == 1
+                    assert saved_rows(customer_database) == before_landing
+                    link = preview.get_by_role('link', name='가상 주문·배송 단계 연습하기')
                     assert link.count() == 1
                     link.focus()
                     with page.expect_navigation() as navigation:
