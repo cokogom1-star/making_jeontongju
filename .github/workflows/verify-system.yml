@@ -29,6 +29,8 @@ jobs:
         with:
           python-version: '3.14.3'
       - run: pip install -r requirements.txt
+      - name: Verify Slack notice retry boundaries with mock transport
+        run: python -m unittest -v test_notice_retry
       - name: Verify production application with isolated PostgreSQL
         env:
           VERIFY_DATABASE_URL: postgresql://verify:verify_ephemeral@127.0.0.1:5432/ourisul_verify
