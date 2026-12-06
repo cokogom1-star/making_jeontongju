@@ -1,5 +1,20 @@
 # Handoff
 
+## Slack notice rate-limit retry timing
+
+The shared channel and exact-ID fictional notice sender now honors a numeric
+`Retry-After` seconds header on an HTTP 429 response when it is longer than
+the existing exponential backoff. This follows [Slack's rate-limit guidance](https://docs.slack.dev/apis/web-api/rate-limits/)
+for incoming webhooks. Missing, malformed, or out-of-range values retain the
+existing backoff, as do other HTTP failures and request exceptions. The sender
+stores only the next attempt time; response text, headers, and webhook secrets
+are not stored. A 429 also stops the current channel send batch before another
+queued notice is posted. The exact-ID, source, test-webhook, and lease gates are
+unchanged. The disposable verifier checks a mocked 429 with a two-hour retry
+interval, subsequent exact-ID delivery, and a stopped two-row channel batch.
+This does not test actual Slack connectivity.
+Exact-head disposable PostgreSQL CI is required before promotion.
+
 ## Homepage fictional order and delivery preview
 
 When the separate customer rehearsal is enabled and the store is not live, the
