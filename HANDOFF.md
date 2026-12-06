@@ -1,5 +1,16 @@
 # Handoff
 
+## Slack notice retry tests in CI
+
+The system verifier workflow now runs all six mock-only `test_notice_retry.py`
+checks after installing application requirements. These cover long, short,
+missing, and malformed `Retry-After` values, non-429 failures, timeout backoff,
+and stopping a channel batch after a 429. The existing PostgreSQL and Chromium
+verification steps remain required. This change makes the PR #64 retry tests a
+required part of the CI job; it does not send a Slack request or establish live
+webhook connectivity. Local mock tests, syntax compilation, and diff checks
+passed. Exact-head CI remains required before promotion.
+
 ## Slack notice rate-limit retry timing
 
 The shared channel and exact-ID fictional notice sender now honors a numeric
