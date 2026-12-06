@@ -2279,6 +2279,17 @@ def main():
                                 self.assertEqual(real_attempts, 0)
                                 conn.execute('''UPDATE ourisul_order_notice SET next_attempt_at=now()-interval '1 second'
                                     WHERE source='synthetic' ''')
+                            rate_limited = response(status=429, text='rate limited')
+                            rate_limited.headers = {'Retry-After': '7200'}
+                            self.assertEqual(notices.deliver_synthetic_pending(
+                                cafe24.database, order_id, post=Mock(return_value=rate_limited)),
+                                {'delivered': 0, 'failed': 1})
+                            with cafe24.database() as conn:
+                                self.assertTrue(conn.execute('''SELECT next_attempt_at > now() + interval '7190 seconds'
+                                    FROM ourisul_order_notice WHERE source='synthetic' AND order_id=%s''',
+                                    (order_id,)).fetchone()[0])
+                                conn.execute('''UPDATE ourisul_order_notice SET next_attempt_at=now()-interval '1 second'
+                                    WHERE source='synthetic' AND order_id=%s''', (order_id,))
                             self.assertEqual(notices.deliver_synthetic_pending(cafe24.database, order_id, post=sender),
                                              {'delivered': 1, 'failed': 0})
                             self.assertEqual(sender.call_args.args[0], test_webhook)
@@ -2293,7 +2304,7 @@ def main():
                                                  {'ready': 0, 'deferred': 0, 'leased': 0, 'total': 0})
                             with cafe24.database() as conn:
                                 self.assertEqual(conn.execute('''SELECT attempts, delivered_at IS NOT NULL
-                                    FROM ourisul_order_notice WHERE source='synthetic' ''').fetchone(), (2, True))
+                                    FROM ourisul_order_notice WHERE source='synthetic' ''').fetchone(), (3, True))
                                 self.assertEqual(conn.execute('''SELECT attempts FROM ourisul_order_notice
                                     WHERE source='cafe24' ''').fetchone()[0], 0)
                             # Real channel sender remains independently scoped and configured.
@@ -2301,6 +2312,25 @@ def main():
                                              {'delivered': 1, 'failed': 0})
                             self.assertEqual(sender.call_args.args[0], real_webhook)
                             self.assertEqual(sender.call_count, 2)
+
+                def test_channel_sender_stops_batch_after_rate_limit(self):
+                    for order_id in ('VERIFY-RATE-A', 'VERIFY-RATE-B'):
+                        self.assertEqual(notices.record_orders('cafe24', [{
+                            'order_id': order_id, 'status': 'N10',
+                            'ordered_at': '2026-09-29T00:00:00Z', 'item_count': 1,
+                        }], cafe24.database), 1)
+                    rate_limited = response(status=429, text='rate limited')
+                    rate_limited.headers = {'Retry-After': '7200'}
+                    sender = Mock(side_effect=[rate_limited, response()])
+                    self.assertEqual(notices.deliver_pending(
+                        cafe24.database, 'https://hooks.slack.com/services/TEST/TEST/REAL',
+                        post=sender, limit=2), {'delivered': 0, 'failed': 1})
+                    self.assertEqual(sender.call_count, 1)
+                    with cafe24.database() as conn:
+                        rows = conn.execute('''SELECT attempts, delivered_at IS NOT NULL,
+                            next_attempt_at > now() + interval '7190 seconds'
+                            FROM ourisul_order_notice ORDER BY order_id''').fetchall()
+                    self.assertEqual(rows, [(1, False, True), (0, False, False)])
 
                 def test_synthetic_sender_stale_attempt_cannot_change_new_lease(self):
                     test_webhook = 'https://hooks.slack.com/services/TEST/TEST/SYNTHETIC'

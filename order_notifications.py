@@ -178,6 +178,19 @@ def _claim(connect, synthetic=False, order_id=None):
                       n.item_count, n.attempts''', (order_id,) if synthetic else ()).fetchone()
 
 
+def _retry_delay(attempts, response):
+    # Slack's numeric Retry-After is in seconds. Never retry before it asks us
+    # to, while retaining the existing backoff for other or invalid responses.
+    delay = min(3600, 30 * 2 ** min(attempts - 1, 7))
+    if response is not None and response.status_code == 429:
+        value = response.headers.get('Retry-After')
+        if isinstance(value, str) and re.fullmatch(r'[0-9]{1,10}', value):
+            seconds = int(value)
+            if seconds <= 2_147_483_647:
+                delay = max(delay, seconds)
+    return delay
+
+
 def _deliver_pending(connect, webhook_url, post, limit, synthetic, order_id=None):
     if not webhook_valid(webhook_url):
         raise ValueError('Slack webhook is not configured')
@@ -194,6 +207,7 @@ def _deliver_pending(connect, webhook_url, post, limit, synthetic, order_id=None
                    f'우리술 주문 접수 | {source} | 주문번호 {claimed_order_id} | '
                    f'상태 {status} | 시각 {ordered_at} | 품목 수 {item_count}')
         success = False
+        response = None
         try:
             response = post(webhook_url, json={'text': message}, timeout=(5, 15),
                             allow_redirects=False)
@@ -207,13 +221,16 @@ def _deliver_pending(connect, webhook_url, post, limit, synthetic, order_id=None
                                       (source, claimed_order_id, attempts))
                 delivered += result.rowcount
             else:
-                # Exponential retry, capped at one hour. Keep errors and webhook secrets out of DB.
-                delay = min(3600, 30 * 2 ** min(attempts - 1, 7))
+                # Exponential retry unless Slack asks for longer after HTTP 429.
+                # Keep response bodies and webhook secrets out of the database.
+                delay = _retry_delay(attempts, response)
                 result = conn.execute('''UPDATE ourisul_order_notice SET lease_until = NULL,
                     next_attempt_at = now() + (%s * interval '1 second')
                     WHERE source = %s AND order_id = %s AND attempts = %s AND delivered_at IS NULL''',
                              (delay, source, claimed_order_id, attempts))
                 failed += result.rowcount
+        if response is not None and response.status_code == 429:
+            break
     return {'delivered': delivered, 'failed': failed}
 
 
