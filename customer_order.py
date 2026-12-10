@@ -21,6 +21,12 @@ STATUS_GUIDANCE = {
     'TEST_SHIPPED': '관리자가 가상 발송 처리를 기록했습니다. 실제 택배 발송은 아닙니다.',
     'TEST_DELIVERED': '관리자가 가상 배송 완료를 기록했습니다. 실제 수령 확인은 아닙니다.',
 }
+HISTORY_GUIDANCE = {
+    'TEST_CREATED': '가상 주문을 기록했습니다. 실제 주문은 아닙니다.',
+    'TEST_PREPARED': '가상 준비 완료를 기록했습니다. 실제 상품 준비는 아닙니다.',
+    'TEST_SHIPPED': '가상 발송 처리를 기록했습니다. 실제 택배 발송은 아닙니다.',
+    'TEST_DELIVERED': '가상 배송 완료를 기록했습니다. 실제 수령 확인은 아닙니다.',
+}
 KST = timezone(timedelta(hours=9))
 
 
@@ -101,8 +107,8 @@ PAGE = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <p>상태 조회 시각: <time datetime="{{checked_at.isoformat(timespec='seconds')}}">{{checked_at.strftime('%Y-%m-%d %H:%M:%S')}} KST (한국 표준시)</time></p>
 <p>이 화면은 자동으로 갱신되지 않습니다. 상태가 달라졌을 수 있으니 다시 확인해 주세요.</p>
 <p><a href="{{url_for('customer_order.receipt', order_id=snapshot.order_id)}}">이 ID의 최신 가상 상태 다시 확인</a></p>
-<h2>가상 상태 이력</h2><ol>{% for event in snapshot.events %}
-<li>{{event.to_status}}<small>버전 {{event.version}} · {{event.created_at}}</small></li>
+<h2>가상 상태 이력</h2><ol>{% for event in history_events %}
+<li>{{event.to_status}}<small>버전 {{event.version}} · 기록 시각: <time datetime="{{event.recorded_at.isoformat()}}">{{event.recorded_at.strftime('%Y-%m-%d %H:%M:%S')}} KST (한국 표준시)</time></small><p>{{event.guidance}}</p></li>
 {% endfor %}</ol>
 <p>이 상태는 관리자 시뮬레이션 기록이며 실제 발송 또는 수령을 의미하지 않습니다.</p>
 {% else %}
@@ -199,6 +205,14 @@ def safe_quantities():
 
 def items_for(scenario):
     return [{'name': SCENARIO_ITEMS[key], 'quantity': quantity} for key, quantity in scenario.items()]
+
+
+def history_events_for(snapshot):
+    """Present the saved event times separately from this page's read time."""
+    return [{**event,
+             'recorded_at': datetime.fromisoformat(event['created_at']).astimezone(KST),
+             'guidance': HISTORY_GUIDANCE.get(event['to_status'], '가상 상태 기록을 확인해 주세요.')}
+            for event in snapshot['events']]
 
 
 def recent_order_ids():
@@ -318,4 +332,5 @@ def receipt(order_id):
         return error(404, '기록이 확인되지 않습니다. 저장을 시도했다면 같은 요청을 다시 제출해 주세요.', order_id)
     return show('가상 주문 기록', 'receipt', snapshot=snapshot,
                 checked_at=datetime.now(timezone.utc).astimezone(KST),
+                history_events=history_events_for(snapshot),
                 status_guidance=STATUS_GUIDANCE.get(snapshot['status'], '가상 상태 기록을 확인해 주세요.'))
