@@ -1,5 +1,27 @@
 # Handoff
 
+## Fictional customer receipt history clarity
+
+The session-owned receipt now explains each saved simulated status event in
+Korean and labels its event time explicitly as KST in a semantic `<time>`.
+Raw `TEST_*` codes and versions remain visible. Event wording states what was
+recorded at that point; it does not reuse the current-status guidance that
+could contradict later events. The event's recorded time is separate from the
+page's status read time. This changes only read-only presentation, not the
+rehearsal gate, sandbox snapshot query, order writes, or Slack behavior.
+
+The PostgreSQL verifier checks the saved event timestamp against the KST
+rendering, stage copy, and unchanged ledger counts on receipt refresh. The
+320 px Chromium verifier checks all four history descriptions and event times
+while retaining the read-time and keyboard refresh checks. During review,
+the verifier's mocked `datetime` initially masked `fromisoformat`, and a
+stage-copy assertion used the previous current-status wording; both were
+corrected and rechecked. Local mocked Flask receipt smoke, syntax compilation,
+diff check, and all six notice-retry unit tests passed. No
+`VERIFY_DATABASE_URL` is configured here, so the full disposable PostgreSQL
+and Chromium verifiers must pass on the exact PR revision in CI. No real
+order, database, provider, or webhook send was exercised.
+
 ## Slack notice retry tests in CI
 
 The system verifier workflow now runs all six mock-only `test_notice_retry.py`

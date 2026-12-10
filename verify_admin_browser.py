@@ -554,7 +554,7 @@ def main():
                     assert page.locator('main strong').last.inner_text() == 'TEST_CREATED'
                     assert '가상 주문이 기록되었습니다.' in page.locator('main').inner_text()
                     assert '이 화면은 자동으로 갱신되지 않습니다.' in page.locator('main').inner_text()
-                    receipt_time = page.locator('main time[datetime]')
+                    receipt_time = page.locator('main p').filter(has_text='상태 조회 시각:').locator('time[datetime]')
                     assert receipt_time.count() == 1
                     assert 'KST (한국 표준시)' in receipt_time.inner_text()
                     initial_read_at = datetime.fromisoformat(receipt_time.get_attribute('datetime'))
@@ -642,7 +642,7 @@ def main():
                     assert page.locator('main strong').last.inner_text() == 'TEST_DELIVERED'
                     assert '실제 수령 확인은 아닙니다.' in page.locator('main').inner_text()
                     assert '이 화면은 자동으로 갱신되지 않습니다.' in page.locator('main').inner_text()
-                    receipt_time = page.locator('main time[datetime]')
+                    receipt_time = page.locator('main p').filter(has_text='상태 조회 시각:').locator('time[datetime]')
                     assert receipt_time.count() == 1
                     assert 'KST (한국 표준시)' in receipt_time.inner_text()
                     final_read_at = datetime.fromisoformat(receipt_time.get_attribute('datetime'))
@@ -651,6 +651,18 @@ def main():
                     assert [entry.inner_text().split('버전')[0].strip()
                             for entry in page.locator('ol li').all()] == [
                                 'TEST_CREATED', 'TEST_PREPARED', 'TEST_SHIPPED', 'TEST_DELIVERED']
+                    history = page.locator('main ol li')
+                    assert history.count() == 4
+                    assert history.filter(has_text='가상 주문을 기록했습니다.').count() == 1
+                    assert history.filter(has_text='가상 준비 완료를 기록했습니다.').count() == 1
+                    assert history.filter(has_text='가상 발송 처리를 기록했습니다.').count() == 1
+                    assert history.filter(has_text='가상 배송 완료를 기록했습니다.').count() == 1
+                    event_times = history.locator('time[datetime]')
+                    assert event_times.count() == 4
+                    assert all(datetime.fromisoformat(entry.get_attribute('datetime')).utcoffset()
+                               == timedelta(hours=9) for entry in event_times.all())
+                    assert all('기록 시각:' in entry.inner_text() and 'KST (한국 표준시)' in entry.inner_text()
+                               for entry in history.all())
                     assert 'Slack' not in page.locator('main').inner_text()
                     assert saved_rows(customer_database) == customer_final
                     refresh = page.get_by_role('link', name='이 ID의 최신 가상 상태 다시 확인')

@@ -3360,6 +3360,7 @@ def main():
                         receipt = confirmed.headers['Location']
                         with patch.object(customer_order, 'datetime') as clock:
                             clock.now.return_value = datetime(2026, 12, 4, 15, 30, 4, tzinfo=timezone.utc)
+                            clock.fromisoformat.side_effect = datetime.fromisoformat
                             shown = self.get(receipt)
                         self.assertEqual(shown.status_code, 200)
                         resumed = self.get('/order-rehearsal').get_data(as_text=True)
@@ -3370,6 +3371,17 @@ def main():
                         self.assertIn(f'href="/order-rehearsal/{draft["id"]}/receipt">이 ID의 최신 가상 상태 다시 확인</a>',
                                       shown.get_data(as_text=True))
                         self.assertIn('<time datetime="2026-12-05T00:30:04+09:00">2026-12-05 00:30:04 KST (한국 표준시)</time>',
+                                      shown.get_data(as_text=True))
+                        with psycopg.connect(isolated_dsn) as conn:
+                            first_event_at = conn.execute(
+                                'SELECT created_at FROM ourisul_test_order_event WHERE order_id=%s AND version=0',
+                                (draft['id'],)).fetchone()[0].astimezone(customer_order.KST)
+                        first_history_time = re.search(
+                            r'버전 0 · 기록 시각: <time datetime="([^"]+)">',
+                            shown.get_data(as_text=True))
+                        self.assertIsNotNone(first_history_time)
+                        self.assertEqual(datetime.fromisoformat(first_history_time.group(1)), first_event_at)
+                        self.assertIn('KST (한국 표준시)</time></small><p>가상 주문을 기록했습니다. 실제 주문은 아닙니다.',
                                       shown.get_data(as_text=True))
                         self.assertIn('이 화면은 자동으로 갱신되지 않습니다.', shown.get_data(as_text=True))
                         self.assertNotIn('Slack', shown.get_data(as_text=True))
@@ -3394,10 +3406,13 @@ def main():
                                 'ourisul_test_order_event', 'ourisul_order_notice'))
                         with patch.object(customer_order, 'datetime') as clock:
                             clock.now.return_value = datetime(2026, 12, 4, 15, 31, 8, tzinfo=timezone.utc)
+                            clock.fromisoformat.side_effect = datetime.fromisoformat
                             updated = self.get(receipt).get_data(as_text=True)
                         self.assertIn('TEST_PREPARED', updated)
                         self.assertIn('가상 준비 완료를 기록했습니다.', updated)
                         self.assertNotIn('TEST_SHIPPED', updated)
+                        self.assertEqual(updated.count('기록 시각: <time datetime='), 2)
+                        self.assertIn('KST (한국 표준시)</time></small><p>가상 준비 완료를 기록했습니다.', updated)
                         self.assertIn('<time datetime="2026-12-05T00:31:08+09:00">2026-12-05 00:31:08 KST (한국 표준시)</time>',
                                       updated)
                         self.assertNotIn('2026-12-05 00:30:04 KST', updated)
