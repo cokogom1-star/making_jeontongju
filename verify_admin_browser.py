@@ -93,6 +93,7 @@ def main():
             import synthetic_order_history as fulfillment
             import test_orders
             import channel_inbox
+            import customer_order
             from app import app
 
             # The loopback HTTP server has no TLS. Only this process relaxes the cookie flag.
@@ -542,7 +543,17 @@ def main():
                     assert '가상 청주 · 2개' in second_tab.locator('main').inner_text()
                     assert saved_rows(customer_database) == before_second_tab
                     second_tab.close()
-                    page.get_by_role('button', name='이 가상 주문 기록').focus()
+                    before_missing = saved_rows(customer_database)
+                    missing = page.goto(base + f'/order-rehearsal/{fictional_id}/receipt')
+                    assert missing.status == 404
+                    check(page, '가상 주문을 확인해 주세요')
+                    assert '기록이 확인되지 않습니다' in page.locator('main').inner_text()
+                    assert page.get_by_role('link', name='이 ID의 기록 다시 확인').count() == 1
+                    retry = page.get_by_role('button', name='같은 가상 기록 요청 다시 시도')
+                    assert retry.count() == 1
+                    assert page.locator('form[action="/order-rehearsal/confirm"] input[name="order_id"]').input_value() == fictional_id
+                    assert saved_rows(customer_database) == before_missing
+                    retry.focus()
                     with page.expect_navigation() as navigation:
                         page.keyboard.press('Enter')
                     private_ok(navigation.value)
@@ -724,6 +735,11 @@ def main():
                     private_ok(navigation.value)
                     check(page, '가상 주문 연습')
                     assert page.locator('input[name="order_id"][type="hidden"]').input_value() != fictional_id
+                    assert saved_rows(customer_database) == customer_final
+                    with patch.object(customer_order, 'order_snapshot', return_value=None):
+                        old_missing = page.goto(receipt_url)
+                    assert old_missing.status == 404
+                    assert page.get_by_role('button', name='같은 가상 기록 요청 다시 시도').count() == 0
                     assert saved_rows(customer_database) == customer_final
                     private_ok(page.goto(receipt_url))
                     check(page, '가상 주문 기록')
