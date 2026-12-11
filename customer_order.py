@@ -161,7 +161,7 @@ def current_draft():
 
 def error(status, guidance, order_id=None, retry_confirm=False):
     owned = session.get('customer_order_ids', [])
-    draft = session.get('customer_draft') or {}
+    draft = current_draft() or {}
     return show('가상 주문을 확인해 주세요', 'error', status, guidance=guidance,
                 order_id=order_id if order_id in owned or order_id == draft.get('id') else None,
                 retry_draft=draft if retry_confirm and order_id == draft.get('id')
@@ -329,7 +329,8 @@ def receipt(order_id):
     except (psycopg.Error, ValueError):
         return error(503, '지금 기록을 조회할 수 없습니다. 잠시 후 같은 ID로 다시 확인해 주세요.', order_id)
     if snapshot is None:
-        return error(404, '기록이 확인되지 않습니다. 저장을 시도했다면 같은 요청을 다시 제출해 주세요.', order_id)
+        return error(404, '기록이 확인되지 않습니다. 저장을 시도했다면 같은 요청을 다시 제출해 주세요.',
+                     order_id, retry_confirm=True)
     return show('가상 주문 기록', 'receipt', snapshot=snapshot,
                 checked_at=datetime.now(timezone.utc).astimezone(KST),
                 history_events=history_events_for(snapshot),

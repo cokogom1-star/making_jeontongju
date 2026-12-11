@@ -1,5 +1,25 @@
 # Handoff
 
+## Same-ID retry from a missing fictional receipt
+
+When a session-owned fictional receipt returns 404 because its sandbox snapshot
+is absent, the page now offers the existing manual same-ID confirmation retry
+form if the current signed-session draft has that exact ID and a valid reviewed
+basket. The read-only receipt link still comes first. A missing receipt can
+follow an uncertain confirmation attempt; the visitor can check again before
+choosing to retry. The form submits the original ID and CSRF token through the
+existing idempotent order writer. Merely opening the recovery page writes no
+rows. An older owned ID, an invalid draft, or another session receives no
+retry form. A database read failure remains 503 with no retry form.
+
+The disposable PostgreSQL verifier checks form gating, read-only recovery,
+and subsequent exact-ID confirmation without duplicate rows. The 320 px
+Chromium verifier uses the missing-receipt form by keyboard, checks the five
+ledgers before submission, and verifies that an old ID loses the retry form
+after a new draft starts. No live order, provider, carrier, or webhook action
+is part of this feature. Exact-head CI with disposable PostgreSQL and Chromium
+is required before promotion.
+
 ## Fictional customer receipt history clarity
 
 The session-owned receipt now explains each saved simulated status event in

@@ -3350,7 +3350,22 @@ def main():
                         with patch.object(customer_order, 'order_snapshot', return_value=None):
                             missing_receipt = self.get('/order-rehearsal/' + draft['id'] + '/receipt')
                         self.assertEqual(missing_receipt.status_code, 404)
-                        self.assertNotIn('상태 조회 시각:', missing_receipt.get_data(as_text=True))
+                        missing_body = missing_receipt.get_data(as_text=True)
+                        self.assertNotIn('상태 조회 시각:', missing_body)
+                        self.assertLess(missing_body.index('이 ID의 기록 다시 확인'),
+                                        missing_body.index('같은 가상 기록 요청 다시 시도'))
+                        self.assertIn(f'name="order_id" value="{draft["id"]}"', missing_body)
+                        self.assertIn(f'name="csrf" value="{draft["csrf"]}"', missing_body)
+                        with self.client.session_transaction() as sess:
+                            valid_draft = dict(sess['customer_draft'])
+                            sess['customer_draft'] = {**valid_draft, 'scenario': {'SYNTHETIC-CHEONGJU': 99}}
+                        with patch.object(customer_order, 'order_snapshot', return_value=None):
+                            invalid_draft_missing = self.get('/order-rehearsal/' + draft['id'] + '/receipt')
+                        self.assertEqual(invalid_draft_missing.status_code, 404)
+                        self.assertNotIn('같은 가상 기록 요청 다시 시도',
+                                         invalid_draft_missing.get_data(as_text=True))
+                        with self.client.session_transaction() as sess:
+                            sess['customer_draft'] = valid_draft
                         with psycopg.connect(isolated_dsn) as conn:
                             self.assertIsNone(conn.execute('SELECT order_id FROM ourisul_test_orders WHERE order_id=%s',
                                                            (draft['id'],)).fetchone())
@@ -3491,6 +3506,10 @@ def main():
                             'csrf': draft['csrf'], 'order_id': draft['id']}).status_code, 403)
                         self.assertIn('각 가상 품목은 0~10개', self.get('/order-rehearsal').get_data(as_text=True))
                         self.assertEqual(self.get(receipt).status_code, 200)
+                        with patch.object(customer_order, 'order_snapshot', return_value=None):
+                            old_missing = self.get(receipt)
+                        self.assertEqual(old_missing.status_code, 404)
+                        self.assertNotIn('같은 가상 기록 요청 다시 시도', old_missing.get_data(as_text=True))
                     with patch.dict(os.environ, {**sandbox_env,
                                                   'DATABASE_URL': isolated_dsn}):
                         self.assertEqual(self.get('/order-rehearsal').status_code, 404)
