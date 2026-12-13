@@ -2899,6 +2899,78 @@ def main():
                     with cafe24.database() as conn:
                         self.assertIsNone(conn.execute("SELECT to_regclass('ourisul_order_notice')").fetchone()[0])
 
+                def test_channel_inbox_exact_saved_order_lookup(self):
+                    path = '/admin/orders/channels'
+                    stamp = datetime(2026, 10, 1, tzinfo=timezone.utc)
+                    with cafe24.database() as conn:
+                        for i in range(27):
+                            conn.execute('''INSERT INTO ourisul_order_notice
+                                (source, order_id, status, ordered_at, item_count, created_at)
+                                VALUES ('cafe24', %s, 'FIRST', %s, 0, %s)''',
+                                (f'LOOKUP-{i:02}', '2026-10-01T00:00:00Z', stamp))
+                        for source, status in (('cafe24', 'CAFE-FIRST'),
+                                               ('coupang', 'COUPANG-FIRST'),
+                                               ('synthetic', 'TEST-FIRST')):
+                            conn.execute('''INSERT INTO ourisul_order_notice
+                                (source, order_id, status, ordered_at, item_count, created_at)
+                                VALUES (%s, 'SHARED-ID', %s, %s, 0, %s)''',
+                                (source, status, '2026-10-01T00:00:00Z', stamp))
+                        before = conn.execute('''SELECT source, order_id, status, created_at
+                            FROM ourisul_order_notice ORDER BY source, order_id''').fetchall()
+                    for status in ('CAFE-OBSERVED', 'CAFE-CHANGED'):
+                        self.assertEqual(notices.record_orders('cafe24', [{
+                            'order_id': 'SHARED-ID', 'status': status,
+                            'ordered_at': '2026-10-02T00:00:00Z', 'item_count': 1,
+                        }], cafe24.database), 0)
+                    query = {'source': 'cafe24', 'order_id': 'SHARED-ID'}
+                    self.assertEqual(self.client.get(path, query_string=query).status_code, 401)
+                    older = self.get(path, query_string={'source': 'cafe24', 'order_id': 'LOOKUP-00'})
+                    self.assertEqual(older.status_code, 200)
+                    self.assertEqual(older.get_data(as_text=True).count('<tr><td>'), 1)
+                    self.assertIn('LOOKUP-00', older.get_data(as_text=True))
+                    cafe = self.get(path, query_string=query)
+                    html = cafe.get_data(as_text=True)
+                    self.assertEqual(cafe.status_code, 200)
+                    self.assertEqual(cafe.headers['Cache-Control'], 'no-store')
+                    self.assertEqual(cafe.headers['Referrer-Policy'], 'no-referrer')
+                    self.assertIn('CAFE-FIRST', html)
+                    self.assertIn('CAFE-CHANGED', html)
+                    self.assertIn('CAFE-OBSERVED', html)
+                    self.assertEqual(html.count('<tr><td>'), 1)
+                    self.assertNotIn('COUPANG-FIRST', html)
+                    self.assertNotIn('TEST-FIRST', html)
+                    other = self.get(path, query_string={'source': 'coupang', 'order_id': 'SHARED-ID'})
+                    self.assertIn('COUPANG-FIRST', other.get_data(as_text=True))
+                    self.assertNotIn('CAFE-CHANGED', other.get_data(as_text=True))
+                    missing = self.get(path, query_string={'source': 'coupang', 'order_id': 'LOOKUP-00'})
+                    self.assertEqual(missing.status_code, 200)
+                    self.assertIn('일치하는 저장 기록이 없습니다', missing.get_data(as_text=True))
+                    self.assertNotIn('LOOKUP-00</td>', missing.get_data(as_text=True))
+                    import channel_inbox
+                    with patch.object(channel_inbox, 'saved_orders',
+                                      side_effect=psycopg.OperationalError('private database diagnostic')):
+                        unavailable = self.get(path, query_string=query)
+                    self.assertEqual(unavailable.status_code, 503)
+                    self.assertIn('source=cafe24', unavailable.get_data(as_text=True))
+                    self.assertIn('order_id=SHARED-ID', unavailable.get_data(as_text=True))
+                    self.assertNotIn('private database diagnostic', unavailable.get_data(as_text=True))
+                    for args in (
+                        {'source': 'synthetic', 'order_id': 'SHARED-ID'},
+                        {'source': 'cafe24', 'order_id': ''},
+                        {'source': 'cafe24', 'order_id': "' OR 1=1 --"},
+                        {'source': 'cafe24', 'order_id': 'X' * 81},
+                        {'source': 'cafe24', 'order_id': 'SHARED-ID', 'cursor': 'a'},
+                        {'source': 'cafe24'}, {'order_id': 'SHARED-ID'},
+                    ):
+                        with self.subTest(args=args):
+                            self.assertEqual(self.get(path, query_string=args).status_code, 400)
+                    self.assertEqual(self.get(path + '?source=cafe24&source=coupang&order_id=SHARED-ID').status_code, 400)
+                    self.assertEqual(self.get(path + '?source=cafe24&order_id=SHARED-ID&order_id=SHARED-ID').status_code, 400)
+                    with cafe24.database() as conn:
+                        after = conn.execute('''SELECT source, order_id, status, created_at
+                            FROM ourisul_order_notice ORDER BY source, order_id''').fetchall()
+                    self.assertEqual(before, after)
+
                 def test_channel_inbox_history_is_bounded_and_snapshot_consistent(self):
                     import channel_inbox
                     from contextlib import contextmanager

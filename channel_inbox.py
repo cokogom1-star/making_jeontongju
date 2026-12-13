@@ -33,6 +33,14 @@ border-bottom:1px solid #c9c0b1;overflow-wrap:anywhere}a{color:inherit}
 </style></head><body><main><h1>채널 주문 기록</h1>
 <p>관리자 전용 저장 기록입니다. 최근 수집 상태는 마지막으로 저장된 관측값이며, 지금 채널의 최신 상태를 보장하지 않습니다.
 수집 기록은 상태 변화가 저장된 순서입니다. 결제·출고·배송의 실제 진행이나 완료를 증명하지 않습니다.</p>
+<form method="get" action="{{url_for('channel_inbox.inbox')}}">
+<label for="source">채널</label><select id="source" name="source" required>
+<option value="cafe24"{% if lookup_source == 'cafe24' %} selected{% endif %}>카페24</option>
+<option value="coupang"{% if lookup_source == 'coupang' %} selected{% endif %}>쿠팡</option></select>
+<label for="order_id">저장된 주문 ID</label><input id="order_id" name="order_id" required maxlength="80"
+pattern="[A-Za-z0-9_-]{1,80}" value="{{lookup_id or ''}}" autocomplete="off">
+<button>저장 기록 찾기</button></form>
+{% if lookup_id %}<p>선택한 채널과 정확히 일치하는 저장 기록만 표시합니다. 채널의 현재 주문 정보는 조회하지 않습니다.</p>{% endif %}
 {% if rows %}<div class="scroll" role="region" aria-label="저장된 주문 요약" tabindex="0"><table><caption>저장된 주문 요약 (최대 25건)</caption>
 <thead><tr><th scope="col">채널</th><th scope="col">주문 ID</th><th scope="col">최초 수집 당시 상태</th>
 <th scope="col">최근 수집 상태</th><th scope="col">최근 상태 변화 기록</th>
@@ -42,9 +50,9 @@ border-bottom:1px solid #c9c0b1;overflow-wrap:anywhere}a{color:inherit}
 <td>{% if row.events %}<ol>{% for event in row.events %}<li>{{event.status}} <time datetime="{{event.observed_at}}">{{event.observed_at}}</time></li>{% endfor %}</ol>
 <small>최근 최대 {{history_size}}건 · 새 기록부터</small>{% elif row.ledger_unavailable %}수집 기록 저장소를 확인할 수 없음{% else %}수집 이력 없음{% endif %}</td>
 <td>{{row.ordered_at}}</td><td><time datetime="{{row.created_at}}">{{row.created_at}}</time></td></tr>{% endfor %}
-</tbody></table></div>{% else %}<p>저장된 채널 주문 기록이 없습니다.</p>{% endif %}
+</tbody></table></div>{% elif lookup_id %}<p>일치하는 저장 기록이 없습니다. 이 결과는 채널의 주문 존재 여부를 뜻하지 않습니다.</p>{% else %}<p>저장된 채널 주문 기록이 없습니다.</p>{% endif %}
 {% if next_cursor %}<p><a href="{{url_for('channel_inbox.inbox', cursor=next_cursor)}}">이전 기록 보기 →</a></p>{% endif %}
-{% if cursor_used %}<p><a href="{{url_for('channel_inbox.inbox')}}">처음 기록으로 돌아가기</a></p>{% endif %}
+{% if cursor_used or lookup_id %}<p><a href="{{url_for('channel_inbox.inbox')}}">처음 기록으로 돌아가기</a></p>{% endif %}
 </main></body></html>'''
 
 DB_RECOVERY = '''<!doctype html><html lang="ko"><head><meta charset="utf-8">
@@ -78,10 +86,18 @@ def encode_cursor(row):
     return base64.urlsafe_b64encode(raw).decode().rstrip('=')
 
 
-def saved_orders(cursor=None, connect=database):
+def saved_orders(cursor=None, connect=database, exact=None):
     """One bounded page; no schema initialization or provider access on reads."""
+    if exact is not None and cursor is not None:
+        raise ValueError('Cursor and exact lookup cannot be combined')
     params = () if cursor is None else decode_cursor(cursor)
     where = '' if cursor is None else 'AND (created_at, source, order_id) < (%s, %s, %s)'
+    if exact is not None:
+        source, order_id = exact
+        if source not in ('cafe24', 'coupang') or not isinstance(order_id, str) or not ORDER_ID.fullmatch(order_id):
+            raise ValueError('Invalid exact lookup')
+        where = 'AND source = %s AND order_id = %s'
+        params = (source, order_id)
     try:
         with connect() as conn:
             conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
@@ -139,11 +155,22 @@ def saved_orders(cursor=None, connect=database):
 @protected
 def inbox():
     values = request.args.getlist('cursor')
-    if set(request.args) - {'cursor'} or len(values) > 1 or (values and not values[0]):
+    lookup_source = request.args.getlist('source')
+    lookup_id = request.args.getlist('order_id')
+    lookup = bool(lookup_source or lookup_id)
+    invalid_lookup = (lookup and (values or set(request.args) != {'source', 'order_id'}
+                      or len(lookup_source) != 1 or len(lookup_id) != 1
+                      or lookup_source[0] not in ('cafe24', 'coupang')
+                      or not ORDER_ID.fullmatch(lookup_id[0])))
+    if (invalid_lookup or (not lookup and set(request.args) - {'cursor'})
+            or len(values) > 1 or (values and not values[0])):
         return '잘못된 페이지 주소입니다. /admin/orders/channels에서 다시 시작하세요.', 400, {
             'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
     try:
-        rows, next_cursor = saved_orders(values[0] if values else None)
+        if lookup:
+            rows, next_cursor = saved_orders(exact=(lookup_source[0], lookup_id[0]))
+        else:
+            rows, next_cursor = saved_orders(values[0] if values else None)
     except ValueError:
         return '잘못된 페이지 주소입니다. /admin/orders/channels에서 다시 시작하세요.', 400, {
             'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
@@ -153,8 +180,12 @@ def inbox():
     except OperationalError:
         return render_template_string(
             DB_RECOVERY,
-            retry_url=url_for('channel_inbox.inbox', **({'cursor': values[0]} if values else {}))
+            retry_url=url_for('channel_inbox.inbox', **(
+                {'source': lookup_source[0], 'order_id': lookup_id[0]} if lookup else
+                {'cursor': values[0]} if values else {}))
         ), 503, {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
     response = render_template_string(PAGE, rows=rows, next_cursor=next_cursor,
-                                      cursor_used=bool(values), history_size=HISTORY_SIZE)
+                                      cursor_used=bool(values), history_size=HISTORY_SIZE,
+                                      lookup_source=lookup_source[0] if lookup else None,
+                                      lookup_id=lookup_id[0] if lookup else None)
     return response, 200, {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
