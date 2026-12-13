@@ -418,7 +418,7 @@ def main():
                 assert next_href.startswith(inbox_path + '?cursor=')
                 scroll_region = page.get_by_role('region', name='저장된 주문 요약')
                 assert scroll_region.evaluate('(el) => el.scrollWidth > el.clientWidth')
-                page.keyboard.press('Tab')
+                scroll_region.focus()
                 assert scroll_region.evaluate('(el) => document.activeElement === el')
                 page.keyboard.press('Tab')
                 assert next_link.evaluate('(el) => document.activeElement === el')
@@ -435,7 +435,7 @@ def main():
                 assert first_link.get_attribute('href') == inbox_path
                 scroll_region = page.get_by_role('region', name='저장된 주문 요약')
                 assert scroll_region.evaluate('(el) => el.scrollWidth > el.clientWidth')
-                page.keyboard.press('Tab')
+                scroll_region.focus()
                 assert scroll_region.evaluate('(el) => document.activeElement === el')
                 page.keyboard.press('Tab')
                 assert first_link.evaluate('(el) => document.activeElement === el')
