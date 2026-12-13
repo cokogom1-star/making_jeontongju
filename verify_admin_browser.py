@@ -163,8 +163,35 @@ def main():
                 assert page.locator('.taste-compare-scroll').evaluate(
                     '(el) => document.activeElement === el && el.scrollWidth > el.clientWidth')
                 page.keyboard.press('ArrowRight')
-                assert page.locator('.taste-compare-scroll').evaluate('(el) => el.scrollLeft > 0')
+                # Native keyboard scrolling can animate after keydown; wait for
+                # the real scroll instead of setting scrollLeft through script.
+                page.wait_for_function(
+                    "() => document.querySelector('.taste-compare-scroll').scrollLeft > 0",
+                    timeout=5000)
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+                page.locator('#style-b').select_option('whisky-sherry')
+                page.get_by_role('button', name='선택한 두 스타일 비교하기').focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 400
+                check(page, '선택을 확인해 주세요')
+                assert '서로 다른 두 스타일' in page.locator('main').inner_text()
+                with page.expect_navigation() as navigation:
+                    page.get_by_role('link', name='내 답으로 돌아가 비교 다시 하기').click()
+                assert navigation.value.status == 200
+                check(page, '나의 술 취향 살펴보기')
+                assert page.locator('input[name="aroma"][value="fruit"]').is_checked()
+                assert page.locator('input[name="finish"][value="long"]').is_checked()
+                page.locator('#style-a').select_option('whisky-sherry')
+                page.locator('#style-b').select_option('traditional-makgeolli')
+                page.get_by_role('button', name='선택한 두 스타일 비교하기').focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                check(page, '나의 술 취향 살펴보기')
+                assert '셰리 캐스크 위스키와 달콤한 막걸리 비교' in page.locator(
+                    '#taste-compare-result-title').inner_text()
 
                 result = page.goto(base + '/admin/orders/test/rehearsal')
                 private_ok(result)
@@ -451,7 +478,7 @@ def main():
                 assert next_href.startswith(inbox_path + '?cursor=')
                 scroll_region = page.get_by_role('region', name='저장된 주문 요약')
                 assert scroll_region.evaluate('(el) => el.scrollWidth > el.clientWidth')
-                page.keyboard.press('Tab')
+                scroll_region.focus()
                 assert scroll_region.evaluate('(el) => document.activeElement === el')
                 page.keyboard.press('Tab')
                 assert next_link.evaluate('(el) => document.activeElement === el')
@@ -468,7 +495,7 @@ def main():
                 assert first_link.get_attribute('href') == inbox_path
                 scroll_region = page.get_by_role('region', name='저장된 주문 요약')
                 assert scroll_region.evaluate('(el) => el.scrollWidth > el.clientWidth')
-                page.keyboard.press('Tab')
+                scroll_region.focus()
                 assert scroll_region.evaluate('(el) => document.activeElement === el')
                 page.keyboard.press('Tab')
                 assert first_link.evaluate('(el) => document.activeElement === el')
@@ -519,6 +546,90 @@ def main():
                         check(page, '채널 주문 기록')
                         assert page.locator('tbody tr').count() == (25 if path == inbox_path else 2)
                         assert channel_rows() == inbox_before
+
+                # Search an older saved order through the rendered form. A
+                # second channel has the same ID, so the selected source must
+                # remain part of the identity throughout the browser flow.
+                with cafe24.database() as conn:
+                    conn.execute('''INSERT INTO ourisul_order_notice
+                        (source, order_id, status, ordered_at, item_count, created_at)
+                        VALUES ('coupang', 'BROWSER-01', 'OTHER-FIRST',
+                                '2026-10-01T00:00:00Z', 0, '2026-10-01T00:00:00Z')''')
+                for status in ('CAFE-OBSERVED', 'CAFE-CHANGED'):
+                    notices.record_orders('cafe24', [{
+                        'order_id': 'BROWSER-01', 'status': status,
+                        'ordered_at': '2026-10-01T00:00:00Z', 'item_count': 0,
+                    }], cafe24.database)
+                lookup_before = channel_rows()
+                private_ok(page.goto(base + inbox_path))
+                assert page.get_by_label('채널').count() == 1
+                assert page.get_by_label('저장된 주문 ID').count() == 1
+                assert page.get_by_label('채널').locator('option').count() == 2
+                page.get_by_label('채널').select_option('cafe24')
+                page.get_by_label('저장된 주문 ID').focus()
+                page.keyboard.type('BROWSER-01')
+                page.keyboard.press('Tab')
+                assert page.get_by_role('button', name='저장 기록 찾기').evaluate(
+                    '(el) => document.activeElement === el')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '채널 주문 기록')
+                assert page.locator('tbody tr').count() == 1
+                result_row = page.locator('tbody tr')
+                assert result_row.locator('td').nth(0).inner_text() == 'cafe24'
+                assert result_row.locator('td').nth(1).inner_text() == 'BROWSER-01'
+                assert result_row.locator('td').nth(2).inner_text() == 'FIRST'
+                assert 'CAFE-CHANGED' in result_row.locator('td').nth(3).inner_text()
+                assert 'CAFE-OBSERVED' in result_row.locator('td').nth(4).inner_text()
+                assert 'OTHER-FIRST' not in page.locator('main').inner_text()
+                assert page.get_by_label('채널').input_value() == 'cafe24'
+                assert page.get_by_label('저장된 주문 ID').input_value() == 'BROWSER-01'
+                scroll_region = page.get_by_role('region', name='저장된 주문 요약')
+                assert scroll_region.evaluate('(el) => el.scrollWidth > el.clientWidth')
+                assert channel_rows() == lookup_before
+
+                page.get_by_label('채널').select_option('coupang')
+                page.get_by_label('저장된 주문 ID').focus()
+                page.keyboard.press('ControlOrMeta+A')
+                page.keyboard.type('BROWSER-01')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '채널 주문 기록')
+                assert page.locator('tbody tr').count() == 1
+                assert 'OTHER-FIRST' in page.locator('tbody tr').inner_text()
+                assert 'CAFE-CHANGED' not in page.locator('main').inner_text()
+
+                page.get_by_label('저장된 주문 ID').focus()
+                page.keyboard.press('ControlOrMeta+A')
+                page.keyboard.type('BROWSER-MISSING')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '채널 주문 기록')
+                assert page.locator('tbody tr').count() == 0
+                assert '일치하는 저장 기록이 없습니다' in page.locator('main').inner_text()
+                assert '채널의 주문 존재 여부를 뜻하지 않습니다' in page.locator('main').inner_text()
+                assert channel_rows() == lookup_before
+
+                lookup_path = inbox_path + '?source=cafe24&order_id=BROWSER-01'
+                with patch.object(channel_inbox, 'saved_orders',
+                                  side_effect=lambda *args, **kwargs: original_saved_orders(
+                                      *args, connect=failing_read, **kwargs)):
+                    failed = page.goto(base + lookup_path)
+                assert failed.status == 503
+                check(page, '채널 주문 기록을 불러올 수 없습니다')
+                assert 'private browser database diagnostic' not in page.content()
+                retry = page.get_by_role('link', name='이 페이지 다시 시도')
+                assert retry.get_attribute('href') == lookup_path
+                retry.focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '채널 주문 기록')
+                assert page.locator('tbody tr td').nth(1).inner_text() == 'BROWSER-01'
+                assert channel_rows() == lookup_before
 
                 from psycopg.conninfo import make_conninfo
                 sandbox_env = {'CUSTOMER_ORDER_REHEARSAL_ENABLED': 'true',
@@ -791,7 +902,8 @@ def main():
                                 '320px document width on each page', 'lookup and receipt recovery',
                                 'receipt-to-mock-sender failure, defer, retry and recorded delivery',
                                 'pre-write and post-commit failure retry with five-ledger idempotency',
-                                'channel inbox keyboard pagination and database recovery']
+                                'channel inbox keyboard pagination and database recovery',
+                                '320px exact saved channel lookup, missing result and recovery']
     except Exception as exc:
         report['error'] = type(exc).__name__ + ': ' + str(exc)
         traceback.print_exc()

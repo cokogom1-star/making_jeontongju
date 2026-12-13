@@ -15,4 +15,9 @@ section, so that substring no longer included the original product disclaimer
 and empty-product text. The assertion now scopes from the result landmark to
 `</main>`, retaining every original assertion while covering the complete
 rendered result. This corrects the test extraction only; no app behavior was
-changed. Exact-head CI must rerun before promotion.
+changed. The next PR CI run (49043706074) passed the full PostgreSQL verifier
+but stopped in Chromium at the taste table's immediate `scrollLeft > 0`
+assertion after an ArrowRight key. The browser check now waits up to five
+seconds for native keyboard scroll to occur without writing scroll position by
+script. It also exercises same-style 400 recovery, retained answers, and a
+corrected comparison at 320 px. Exact-head CI must rerun before promotion.
