@@ -133,6 +133,66 @@ def main():
                         route.abort()
 
                 page.route('**/*', local_only)
+                taste = page.goto(base + '/taste-explorer')
+                assert taste.status == 200
+                check(page, '나의 술 취향 살펴보기')
+                assert page.locator('#taste-compare-title').count() == 0
+                for key, value in (('aroma', 'fruit'), ('sweetness', 'round'),
+                                   ('body', 'full'), ('acidity', 'soft'),
+                                   ('bitterness', 'low'), ('texture', 'clear'),
+                                   ('finish', 'long')):
+                    page.locator(f'input[name="{key}"][value="{value}"]').check()
+                page.get_by_role('button', name='내 취향 코드와 스타일 보기').focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                check(page, '나의 술 취향 살펴보기')
+                assert page.locator('#taste-compare-title').count() == 1
+                assert page.locator('#taste-compare-result-title').count() == 0
+                page.locator('#style-a').select_option('whisky-sherry')
+                page.locator('#style-b').select_option('traditional-makgeolli')
+                page.get_by_role('button', name='선택한 두 스타일 비교하기').focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                check(page, '나의 술 취향 살펴보기')
+                assert '셰리 캐스크 위스키와 달콤한 막걸리 비교' in page.locator(
+                    '#taste-compare-result-title').inner_text()
+                assert page.locator('.taste-compare-scroll tbody tr').count() == 7
+                page.locator('.taste-compare-scroll').focus()
+                assert page.locator('.taste-compare-scroll').evaluate(
+                    '(el) => document.activeElement === el && el.scrollWidth > el.clientWidth')
+                page.keyboard.press('ArrowRight')
+                # Native keyboard scrolling can animate after keydown; wait for
+                # the real scroll instead of setting scrollLeft through script.
+                page.wait_for_function(
+                    "() => document.querySelector('.taste-compare-scroll').scrollLeft > 0",
+                    timeout=5000)
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+                page.locator('#style-b').select_option('whisky-sherry')
+                page.get_by_role('button', name='선택한 두 스타일 비교하기').focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 400
+                check(page, '선택을 확인해 주세요')
+                assert '서로 다른 두 스타일' in page.locator('main').inner_text()
+                with page.expect_navigation() as navigation:
+                    page.get_by_role('link', name='내 답으로 돌아가 비교 다시 하기').click()
+                assert navigation.value.status == 200
+                check(page, '나의 술 취향 살펴보기')
+                assert page.locator('.taste-form input[type="radio"][name="aroma"][value="fruit"]').is_checked()
+                assert page.locator('.taste-form input[type="radio"][name="finish"][value="long"]').is_checked()
+                page.locator('#style-a').select_option('whisky-sherry')
+                page.locator('#style-b').select_option('traditional-makgeolli')
+                page.get_by_role('button', name='선택한 두 스타일 비교하기').focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                check(page, '나의 술 취향 살펴보기')
+                assert '셰리 캐스크 위스키와 달콤한 막걸리 비교' in page.locator(
+                    '#taste-compare-result-title').inner_text()
+
                 result = page.goto(base + '/admin/orders/test/rehearsal')
                 private_ok(result)
                 check(page, '가상 주문 연습')
