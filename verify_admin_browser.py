@@ -181,8 +181,8 @@ def main():
                     page.get_by_role('link', name='내 답으로 돌아가 비교 다시 하기').click()
                 assert navigation.value.status == 200
                 check(page, '나의 술 취향 살펴보기')
-                assert page.locator('input[name="aroma"][value="fruit"]').is_checked()
-                assert page.locator('input[name="finish"][value="long"]').is_checked()
+                assert page.locator('.taste-form input[type="radio"][name="aroma"][value="fruit"]').is_checked()
+                assert page.locator('.taste-form input[type="radio"][name="finish"][value="long"]').is_checked()
                 page.locator('#style-a').select_option('whisky-sherry')
                 page.locator('#style-b').select_option('traditional-makgeolli')
                 page.get_by_role('button', name='선택한 두 스타일 비교하기').focus()
