@@ -26,6 +26,16 @@ smoke checked successful lookup, invalid combination, and authentication.
 The isolated PostgreSQL verifier could not run here without
 `VERIFY_DATABASE_URL`; exact PR-head CI is required before promotion.
 
+Follow-up: the route now calls `saved_orders(cursor)` for ordinary pagination,
+preserving compatibility with the existing database-failure injection test,
+and calls `saved_orders(exact=...)` only for a submitted lookup. The Chromium
+verifier now exercises keyboard submission on a 320px viewport, older saved
+orders, same-ID channel separation, history labels, no-match text, horizontal
+table scrolling and database recovery. Local `py_compile` and `git diff
+--check` passed. The local environment has neither `VERIFY_DATABASE_URL` nor
+the Python application dependencies (`requests` was the first missing import),
+so the PostgreSQL and Chromium checks still require CI on the final head.
+
 The provider model keeps order ID as an explicit identity: Cafe24 documents
 `GET /api/v2/admin/orders/{order_id}` and Coupang documents its single PO
 query by `orderId`. This feature intentionally queries only saved local data:

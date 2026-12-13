@@ -487,6 +487,90 @@ def main():
                         assert page.locator('tbody tr').count() == (25 if path == inbox_path else 2)
                         assert channel_rows() == inbox_before
 
+                # Search an older saved order through the rendered form. A
+                # second channel has the same ID, so the selected source must
+                # remain part of the identity throughout the browser flow.
+                with cafe24.database() as conn:
+                    conn.execute('''INSERT INTO ourisul_order_notice
+                        (source, order_id, status, ordered_at, item_count, created_at)
+                        VALUES ('coupang', 'BROWSER-01', 'OTHER-FIRST',
+                                '2026-10-01T00:00:00Z', 0, '2026-10-01T00:00:00Z')''')
+                for status in ('CAFE-OBSERVED', 'CAFE-CHANGED'):
+                    notices.record_orders('cafe24', [{
+                        'order_id': 'BROWSER-01', 'status': status,
+                        'ordered_at': '2026-10-01T00:00:00Z', 'item_count': 0,
+                    }], cafe24.database)
+                lookup_before = channel_rows()
+                private_ok(page.goto(base + inbox_path))
+                assert page.get_by_label('채널').count() == 1
+                assert page.get_by_label('저장된 주문 ID').count() == 1
+                assert page.get_by_label('채널').locator('option').count() == 2
+                page.get_by_label('채널').select_option('cafe24')
+                page.get_by_label('저장된 주문 ID').focus()
+                page.keyboard.type('BROWSER-01')
+                page.keyboard.press('Tab')
+                assert page.get_by_role('button', name='저장 기록 찾기').evaluate(
+                    '(el) => document.activeElement === el')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '채널 주문 기록')
+                assert page.locator('tbody tr').count() == 1
+                result_row = page.locator('tbody tr')
+                assert result_row.locator('td').nth(0).inner_text() == 'cafe24'
+                assert result_row.locator('td').nth(1).inner_text() == 'BROWSER-01'
+                assert result_row.locator('td').nth(2).inner_text() == 'FIRST'
+                assert 'CAFE-CHANGED' in result_row.locator('td').nth(3).inner_text()
+                assert 'CAFE-OBSERVED' in result_row.locator('td').nth(4).inner_text()
+                assert 'OTHER-FIRST' not in page.locator('main').inner_text()
+                assert page.get_by_label('채널').input_value() == 'cafe24'
+                assert page.get_by_label('저장된 주문 ID').input_value() == 'BROWSER-01'
+                scroll_region = page.get_by_role('region', name='저장된 주문 요약')
+                assert scroll_region.evaluate('(el) => el.scrollWidth > el.clientWidth')
+                assert channel_rows() == lookup_before
+
+                page.get_by_label('채널').select_option('coupang')
+                page.get_by_label('저장된 주문 ID').focus()
+                page.keyboard.press('ControlOrMeta+A')
+                page.keyboard.type('BROWSER-01')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '채널 주문 기록')
+                assert page.locator('tbody tr').count() == 1
+                assert 'OTHER-FIRST' in page.locator('tbody tr').inner_text()
+                assert 'CAFE-CHANGED' not in page.locator('main').inner_text()
+
+                page.get_by_label('저장된 주문 ID').focus()
+                page.keyboard.press('ControlOrMeta+A')
+                page.keyboard.type('BROWSER-MISSING')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '채널 주문 기록')
+                assert page.locator('tbody tr').count() == 0
+                assert '일치하는 저장 기록이 없습니다' in page.locator('main').inner_text()
+                assert '채널의 주문 존재 여부를 뜻하지 않습니다' in page.locator('main').inner_text()
+                assert channel_rows() == lookup_before
+
+                lookup_path = inbox_path + '?source=cafe24&order_id=BROWSER-01'
+                with patch.object(channel_inbox, 'saved_orders',
+                                  side_effect=lambda *args, **kwargs: original_saved_orders(
+                                      *args, connect=failing_read, **kwargs)):
+                    failed = page.goto(base + lookup_path)
+                assert failed.status == 503
+                check(page, '채널 주문 기록을 불러올 수 없습니다')
+                assert 'private browser database diagnostic' not in page.content()
+                retry = page.get_by_role('link', name='이 페이지 다시 시도')
+                assert retry.get_attribute('href') == lookup_path
+                retry.focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '채널 주문 기록')
+                assert page.locator('tbody tr td').nth(1).inner_text() == 'BROWSER-01'
+                assert channel_rows() == lookup_before
+
                 from psycopg.conninfo import make_conninfo
                 sandbox_env = {'CUSTOMER_ORDER_REHEARSAL_ENABLED': 'true',
                                'CUSTOMER_REHEARSAL_DATABASE_URL': isolated_dsn,
@@ -758,7 +842,8 @@ def main():
                                 '320px document width on each page', 'lookup and receipt recovery',
                                 'receipt-to-mock-sender failure, defer, retry and recorded delivery',
                                 'pre-write and post-commit failure retry with five-ledger idempotency',
-                                'channel inbox keyboard pagination and database recovery']
+                                'channel inbox keyboard pagination and database recovery',
+                                '320px exact saved channel lookup, missing result and recovery']
     except Exception as exc:
         report['error'] = type(exc).__name__ + ': ' + str(exc)
         traceback.print_exc()

@@ -167,8 +167,10 @@ def inbox():
         return '잘못된 페이지 주소입니다. /admin/orders/channels에서 다시 시작하세요.', 400, {
             'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
     try:
-        rows, next_cursor = saved_orders(values[0] if values else None,
-                                         exact=(lookup_source[0], lookup_id[0]) if lookup else None)
+        if lookup:
+            rows, next_cursor = saved_orders(exact=(lookup_source[0], lookup_id[0]))
+        else:
+            rows, next_cursor = saved_orders(values[0] if values else None)
     except ValueError:
         return '잘못된 페이지 주소입니다. /admin/orders/channels에서 다시 시작하세요.', 400, {
             'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
