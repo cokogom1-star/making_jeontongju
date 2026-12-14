@@ -607,7 +607,8 @@ def main():
                 check(page, '주문 수집 기록')
                 assert page.locator('main li').count() == 25
                 assert 'HISTORY-30' in page.locator('main').inner_text()
-                assert 'HISTORY-06' not in page.locator('main').inner_text()
+                assert 'HISTORY-06' in page.locator('main').inner_text()
+                assert 'HISTORY-05' not in page.locator('main').inner_text()
                 older_link = page.get_by_role('link', name='이전 수집 기록 보기 →')
                 older_link.focus()
                 with page.expect_navigation() as navigation:
