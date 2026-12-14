@@ -1,0 +1,10 @@
+# Saved channel order observation history
+
+An administrator can open an exact saved Cafe24 or Coupang order from `/admin/orders/channels`, then follow “이 주문의 이전 수집 기록 보기” to inspect older saved status observations. The new private page reads at most 25 observations plus one lookahead per request, ordered by durable event ID from newest to oldest. The next link uses the last visible ID as a strict positive 64-bit keyset cursor bound to the channel and order ID. A cursor copied to another saved order is rejected. Channel and order ID are required on every page and remain in the SQL predicate; the read also requires a matching saved notice. Unknown or duplicate query fields and malformed values return 400. Missing saved events show an empty-state message; a missing saved order returns 404. A database error returns a 503 recovery page with an exact-query retry link and no diagnostics.
+
+This is a read-only local observation history. It does not contact Cafe24 or Coupang, refresh current status, add notes, fulfill an order, contact a customer, or prove payment or shipping. Existing three-event summaries in the inbox remain unchanged. As a public interaction reference, Shopify's order detail and Timeline documentation illustrate opening a single order to inspect its history; our feature is limited to locally saved observations:
+
+- https://help.shopify.com/en/manual/fulfillment/managing-orders/managing-order-details
+- https://help.shopify.com/en/manual/shopify-admin/productivity-tools/timeline
+
+Acceptance checks added to `verify_system.py` exercise a 31-event history over two pages, channel/order isolation, authentication, headers, cross-order cursor rejection, missing orders, recovery, and malformed arguments against disposable PostgreSQL. `verify_admin_browser.py` checks keyboard navigation through the history link and next page at 320px. Local `py_compile` and `git diff --check` passed. `VERIFY_DATABASE_URL` is absent locally, so PostgreSQL and Chromium checks await exact-head CI. Independent QA and promotion remain pending.

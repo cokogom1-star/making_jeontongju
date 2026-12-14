@@ -3015,6 +3015,72 @@ def main():
                     self.assertEqual(new_cafe['observed_status'], 'NEW')
                     self.assertEqual(new_cafe['events'][0]['status'], 'NEW')
 
+                def test_channel_order_history_pages_one_exact_saved_order(self):
+                    path = '/admin/orders/channels/history'
+                    stamp = datetime(2026, 10, 1, tzinfo=timezone.utc)
+                    with cafe24.database() as conn:
+                        for source, order_id in (('cafe24', 'HISTORY'),
+                                                 ('coupang', 'HISTORY'),
+                                                 ('cafe24', 'OTHER')):
+                            conn.execute('''INSERT INTO ourisul_order_notice
+                                (source, order_id, status, ordered_at, item_count, created_at)
+                                VALUES (%s, %s, 'FIRST', %s, 0, %s)''',
+                                (source, order_id, '2026-10-01T00:00:00Z', stamp))
+                        for n in range(1, 32):
+                            conn.execute('''INSERT INTO ourisul_channel_order_event
+                                (source, order_id, status, observed_at)
+                                VALUES ('cafe24', 'HISTORY', %s, %s)''',
+                                (f'CHANGE-{n:02}', stamp))
+                        for source, order_id in (('coupang', 'HISTORY'), ('cafe24', 'OTHER')):
+                            conn.execute('''INSERT INTO ourisul_channel_order_event
+                                (source, order_id, status, observed_at)
+                                VALUES (%s, %s, 'PRIVATE-OTHER', %s)''',
+                                (source, order_id, stamp))
+                    query = {'source': 'cafe24', 'order_id': 'HISTORY'}
+                    self.assertEqual(self.client.get(path, query_string=query).status_code, 401)
+                    first = self.get(path, query_string=query)
+                    self.assertEqual(first.status_code, 200)
+                    self.assertEqual(first.headers['Cache-Control'], 'no-store')
+                    self.assertEqual(first.headers['Referrer-Policy'], 'no-referrer')
+                    html = first.get_data(as_text=True)
+                    self.assertEqual(html.count('<li>'), 25)
+                    self.assertIn('CHANGE-31', html)
+                    self.assertNotIn('CHANGE-06', html)
+                    self.assertNotIn('PRIVATE-OTHER', html)
+                    from html import unescape
+                    link = re.search(r'<a href="([^"]+)">이전 수집 기록 보기 →</a>', html)
+                    self.assertIsNotNone(link)
+                    second = self.get(unescape(link.group(1)))
+                    older = second.get_data(as_text=True)
+                    self.assertEqual(second.status_code, 200)
+                    self.assertEqual(older.count('<li>'), 6)
+                    self.assertIn('CHANGE-06', older)
+                    self.assertIn('CHANGE-01', older)
+                    self.assertNotIn('CHANGE-07', older)
+                    self.assertNotIn('이전 수집 기록 보기 →', older)
+                    cursor = re.search(r'before=([^&"]+)', unescape(link.group(1))).group(1)
+                    self.assertEqual(self.get(path, query_string={
+                        'source': 'coupang', 'order_id': 'HISTORY', 'before': cursor}).status_code, 400)
+                    self.assertEqual(self.get(path, query_string={
+                        'source': 'cafe24', 'order_id': 'OTHER', 'before': cursor}).status_code, 400)
+                    self.assertEqual(self.get(path, query_string={
+                        'source': 'cafe24', 'order_id': 'MISSING'}).status_code, 404)
+                    import channel_inbox
+                    with patch.object(channel_inbox, 'saved_history',
+                                      side_effect=psycopg.OperationalError('private diagnostic')):
+                        failed = self.get(unescape(link.group(1)))
+                    self.assertEqual(failed.status_code, 503)
+                    self.assertIn('before=' + cursor, failed.get_data(as_text=True))
+                    self.assertNotIn('private diagnostic', failed.get_data(as_text=True))
+                    for bad in ('?source=cafe24&order_id=HISTORY&before=0',
+                                '?source=cafe24&order_id=HISTORY&before=-1',
+                                '?source=cafe24&order_id=HISTORY&before=1&before=2',
+                                '?source=cafe24&order_id=HISTORY&other=1',
+                                '?source=synthetic&order_id=HISTORY'):
+                        self.assertEqual(self.get(path + bad).status_code, 400)
+                    self.assertEqual(self.get(path + '?source=cafe24&source=coupang&order_id=HISTORY').status_code, 400)
+                    self.assertEqual(self.get(path + '?source=cafe24&order_id=HISTORY&order_id=HISTORY').status_code, 400)
+
                 def test_channel_inbox_database_recovery_keeps_cursor_and_rows(self):
                     import channel_inbox
                     from contextlib import contextmanager
