@@ -1,0 +1,7 @@
+# Editorial style detail exploration
+
+After completing the existing seven questions, visitors can open a ranked style card's “대표 감각 자세히 보기” link. The detail page shows its existing editorial description, exploration and comparison copy, and all seven representative sense labels. Its return link retains the seven validated answers and anchors back to the result. A direct detail visit returns to the question-first explorer. Unknown styles return 404; partial, duplicate, unknown, or extra answer parameters return 400. The detail page never reads the catalog or invokes provider calls, and states that the profile is neither a product-taste guarantee nor a measured fit.
+
+The route has a responsive definition list and a keyboard-visible return link. `test_taste_style_detail.py` covers all 28 style pages and seven labels, result navigation, answer retention, invalid input, 404, no-store, and no catalog access on the detail view. The dedicated CI taste step includes this test. `verify_admin_browser.py` visits a detail from completed results at 320 px, checks seven axes and no document overflow, then returns and checks retained answers. The existing browser check still needs a disposable PostgreSQL verification run; it was not run locally.
+
+For public interaction context, the official [Johnnie Walker UK flavour page](https://www.johnniewalker.com/en-gb/whisky-cocktails/profile-flavour) lets visitors explore flavour directions before moving onward. Its flow is context only: this change uses no product facts or claims from that site and is unaffiliated.
