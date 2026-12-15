@@ -73,14 +73,14 @@ HISTORY_PAGE = '''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 color:#24221e;font:16px/1.6 system-ui,sans-serif}li{padding:8px 0;overflow-wrap:anywhere}
 a{color:inherit}a:focus-visible{outline:3px solid #7b421f;outline-offset:3px}</style>
 </head><body><main><h1>주문 수집 기록</h1>
-<p>채널: {{source}} · 주문 ID: {{order_id}}</p>
+<p>채널: {{channel_source}} · 주문 ID: {{order_id}}</p>
 <p>저장된 상태 변화만 보여 줍니다. 채널의 현재 상태나 결제·출고·배송 완료를 증명하지 않습니다.</p>
 {% if events %}<ol>{% for event in events %}<li>{{event.status}} ·
 <time datetime="{{event.observed_at}}">{{event.observed_at}}</time></li>{% endfor %}</ol>
 <p>한 번에 최대 {{page_size}}건 · 새 기록부터</p>
 {% else %}<p>이 주문의 저장된 상태 변화 기록이 없습니다.</p>{% endif %}
-{% if next_cursor %}<p><a href="{{url_for('channel_inbox.history', source=source, order_id=order_id, before=next_cursor)}}">이전 수집 기록 보기 →</a></p>{% endif %}
-<p><a href="{{url_for('channel_inbox.inbox', source=source, order_id=order_id)}}">주문 요약으로 돌아가기</a></p>
+{% if next_cursor %}<p><a href="{{url_for('channel_inbox.history', source=channel_source, order_id=order_id, before=next_cursor)}}">이전 수집 기록 보기 →</a></p>{% endif %}
+<p><a href="{{url_for('channel_inbox.inbox', source=channel_source, order_id=order_id)}}">주문 요약으로 돌아가기</a></p>
 </main></body></html>'''
 
 HISTORY_RECOVERY = '''<!doctype html><html lang="ko"><head><meta charset="utf-8">
@@ -240,7 +240,7 @@ def history():
     if events is None:
         return '일치하는 저장 주문이 없습니다. 채널의 주문 존재 여부를 뜻하지 않습니다.', 404, {
             'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
-    return render_template_string(HISTORY_PAGE, source=source, order_id=order_id,
+    return render_template_string(HISTORY_PAGE, channel_source=source, order_id=order_id,
                                   events=events, next_cursor=next_cursor,
                                   page_size=HISTORY_PAGE_SIZE), 200, {
         'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
