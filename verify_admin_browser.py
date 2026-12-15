@@ -457,6 +457,12 @@ def main():
                         VALUES ('synthetic', 'TEST-browser-inbox', 'TEST', '2026-10-01', 0)''')
                 notices.record_orders('cafe24', [{'order_id': 'BROWSER-25', 'status': 'PACKED',
                     'ordered_at': '2026-10-01T00:00:00Z', 'item_count': 0}], cafe24.database)
+                with cafe24.database() as conn:
+                    for n in range(1, 31):
+                        conn.execute('''INSERT INTO ourisul_channel_order_event
+                            (source, order_id, status, observed_at)
+                            VALUES ('cafe24', 'BROWSER-25', %s, %s)''',
+                            (f'HISTORY-{n:02}', datetime(2026, 10, 1, tzinfo=timezone.utc)))
 
                 def channel_rows():
                     with cafe24.database() as conn:
@@ -589,6 +595,33 @@ def main():
                 assert scroll_region.evaluate('(el) => el.scrollWidth > el.clientWidth')
                 assert channel_rows() == lookup_before
 
+                # Exact lookup exposes older saved observations through a
+                # keyboard-operable, bounded history page at mobile width.
+                private_ok(page.goto(base + inbox_path + '?source=cafe24&order_id=BROWSER-25'))
+                history_link = page.get_by_role('link', name='이 주문의 이전 수집 기록 보기')
+                history_link.focus()
+                assert history_link.evaluate('(el) => document.activeElement === el')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '주문 수집 기록')
+                assert page.locator('main li').count() == 25
+                assert 'HISTORY-30' in page.locator('main').inner_text()
+                assert 'HISTORY-06' in page.locator('main').inner_text()
+                assert 'HISTORY-05' not in page.locator('main').inner_text()
+                older_link = page.get_by_role('link', name='이전 수집 기록 보기 →')
+                older_link.focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '주문 수집 기록')
+                assert [entry.split(' · ')[0] for entry in page.locator('main li').all_inner_texts()] == [
+                    'HISTORY-05', 'HISTORY-04', 'HISTORY-03', 'HISTORY-02',
+                    'HISTORY-01', 'PACKED', 'FIRST']
+                assert page.get_by_role('link', name='이전 수집 기록 보기 →').count() == 0
+                assert channel_rows() == lookup_before
+
+                private_ok(page.goto(base + inbox_path + '?source=cafe24&order_id=BROWSER-01'))
                 page.get_by_label('채널').select_option('coupang')
                 page.get_by_label('저장된 주문 ID').focus()
                 page.keyboard.press('ControlOrMeta+A')
