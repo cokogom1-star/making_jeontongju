@@ -16,6 +16,7 @@ from cafe24 import database, protected
 bp = Blueprint('channel_inbox', __name__)
 PAGE_SIZE = 25
 HISTORY_SIZE = 3
+HISTORY_PAGE_SIZE = 25
 ORDER_ID = re.compile(r'[A-Za-z0-9_-]{1,80}\Z')
 
 
@@ -41,6 +42,7 @@ border-bottom:1px solid #c9c0b1;overflow-wrap:anywhere}a{color:inherit}
 pattern="[A-Za-z0-9_-]{1,80}" value="{{lookup_id or ''}}" autocomplete="off">
 <button>저장 기록 찾기</button></form>
 {% if lookup_id %}<p>선택한 채널과 정확히 일치하는 저장 기록만 표시합니다. 채널의 현재 주문 정보는 조회하지 않습니다.</p>{% endif %}
+{% if rows and lookup_id %}<p><a href="{{url_for('channel_inbox.history', source=lookup_source, order_id=lookup_id)}}">이 주문의 이전 수집 기록 보기</a></p>{% endif %}
 {% if rows %}<div class="scroll" role="region" aria-label="저장된 주문 요약" tabindex="0"><table><caption>저장된 주문 요약 (최대 25건)</caption>
 <thead><tr><th scope="col">채널</th><th scope="col">주문 ID</th><th scope="col">최초 수집 당시 상태</th>
 <th scope="col">최근 수집 상태</th><th scope="col">최근 상태 변화 기록</th>
@@ -62,6 +64,31 @@ DB_RECOVERY = '''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <p>저장소 연결에 문제가 있어 기록을 확인하지 못했습니다. 주문 기록이 없다는 뜻은 아닙니다.</p>
 <p><a href="{{retry_url}}">이 페이지 다시 시도</a></p>
 <p><a href="{{url_for('channel_inbox.inbox')}}">처음 기록으로 돌아가기</a></p>
+</main></body></html>'''
+
+HISTORY_PAGE = '''<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>주문 수집 기록 | 우리술</title>
+<style>body{max-width:760px;margin:0 auto;padding:24px 18px;background:#f6f2e9;
+color:#24221e;font:16px/1.6 system-ui,sans-serif}li{padding:8px 0;overflow-wrap:anywhere}
+a{color:inherit}a:focus-visible{outline:3px solid #7b421f;outline-offset:3px}</style>
+</head><body><main><h1>주문 수집 기록</h1>
+<p>채널: {{channel_source}} · 주문 ID: {{order_id}}</p>
+<p>저장된 상태 변화만 보여 줍니다. 채널의 현재 상태나 결제·출고·배송 완료를 증명하지 않습니다.</p>
+{% if events %}<ol>{% for event in events %}<li>{{event.status}} ·
+<time datetime="{{event.observed_at}}">{{event.observed_at}}</time></li>{% endfor %}</ol>
+<p>한 번에 최대 {{page_size}}건 · 새 기록부터</p>
+{% else %}<p>이 주문의 저장된 상태 변화 기록이 없습니다.</p>{% endif %}
+{% if next_cursor %}<p><a href="{{url_for('channel_inbox.history', source=channel_source, order_id=order_id, before=next_cursor)}}">이전 수집 기록 보기 →</a></p>{% endif %}
+<p><a href="{{url_for('channel_inbox.inbox', source=channel_source, order_id=order_id)}}">주문 요약으로 돌아가기</a></p>
+</main></body></html>'''
+
+HISTORY_RECOVERY = '''<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>수집 기록을 불러올 수 없음 | 우리술</title>
+</head><body><main><h1>수집 기록을 불러올 수 없습니다</h1>
+<p>저장소 연결에 문제가 있어 기록을 확인하지 못했습니다. 기록이 없다는 뜻은 아닙니다.</p>
+<p><a href="{{retry_url}}">이 페이지 다시 시도</a></p>
 </main></body></html>'''
 
 
@@ -149,6 +176,74 @@ def saved_orders(cursor=None, connect=database, exact=None):
     next_cursor = encode_cursor((last['source'], last['order_id'], None, None,
                                  datetime.fromisoformat(last['created_at']))) if len(keys) > PAGE_SIZE else None
     return rows, next_cursor
+
+
+def saved_history(source, order_id, before=None, connect=database):
+    """One read-only page for one saved order, newest event ID first."""
+    if source not in ('cafe24', 'coupang') or not ORDER_ID.fullmatch(order_id):
+        raise ValueError('Invalid order identity')
+    cursor_id = None
+    if before is not None:
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,256}', before):
+            raise ValueError('Invalid history cursor')
+        try:
+            cursor_source, cursor_order, cursor_id = json.loads(
+                base64.urlsafe_b64decode(before + '=' * (-len(before) % 4)))
+        except (ValueError, TypeError, UnicodeDecodeError, binascii.Error) as exc:
+            raise ValueError('Invalid history cursor') from exc
+        if (cursor_source != source or cursor_order != order_id or type(cursor_id) is not int
+                or not 0 < cursor_id <= 9223372036854775807):
+            raise ValueError('Invalid history cursor')
+    with connect() as conn:
+        conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+        exists = conn.execute('''SELECT EXISTS (SELECT 1 FROM ourisul_order_notice
+            WHERE source = %s AND order_id = %s)''', (source, order_id)).fetchone()[0]
+        if not exists:
+            return None, None
+        rows = conn.execute('''SELECT event.id, event.status, event.observed_at
+            FROM ourisul_channel_order_event event
+            WHERE event.source = %s AND event.order_id = %s
+              AND EXISTS (SELECT 1 FROM ourisul_order_notice notice
+                  WHERE notice.source = event.source AND notice.order_id = event.order_id)
+              AND (%s::bigint IS NULL OR event.id < %s::bigint)
+            ORDER BY event.id DESC LIMIT %s''',
+            (source, order_id, cursor_id, cursor_id, HISTORY_PAGE_SIZE + 1)).fetchall()
+    visible = rows[:HISTORY_PAGE_SIZE]
+    events = [dict(status=row[1], observed_at=row[2].isoformat()) for row in visible]
+    next_cursor = None
+    if len(rows) > HISTORY_PAGE_SIZE:
+        raw = json.dumps([source, order_id, visible[-1][0]], separators=(',', ':')).encode()
+        next_cursor = base64.urlsafe_b64encode(raw).decode().rstrip('=')
+    return events, next_cursor
+
+
+@bp.get('/admin/orders/channels/history')
+@protected
+def history():
+    if (set(request.args) not in ({'source', 'order_id'}, {'source', 'order_id', 'before'})
+            or any(len(request.args.getlist(key)) != 1 for key in request.args)):
+        return '잘못된 기록 주소입니다.', 400, {
+            'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+    source = request.args['source']
+    order_id = request.args['order_id']
+    before = request.args.get('before')
+    try:
+        events, next_cursor = saved_history(source, order_id, before)
+    except ValueError:
+        return '잘못된 기록 주소입니다.', 400, {
+            'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+    except (OperationalError, UndefinedTable):
+        return render_template_string(HISTORY_RECOVERY, retry_url=url_for(
+            'channel_inbox.history', source=source, order_id=order_id, **(
+                {'before': before} if before is not None else {}))), 503, {
+            'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+    if events is None:
+        return '일치하는 저장 주문이 없습니다. 채널의 주문 존재 여부를 뜻하지 않습니다.', 404, {
+            'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+    return render_template_string(HISTORY_PAGE, channel_source=source, order_id=order_id,
+                                  events=events, next_cursor=next_cursor,
+                                  page_size=HISTORY_PAGE_SIZE), 200, {
+        'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
 
 
 @bp.get('/admin/orders/channels')
