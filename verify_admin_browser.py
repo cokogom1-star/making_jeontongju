@@ -133,6 +133,32 @@ def main():
                         route.abort()
 
                 page.route('**/*', local_only)
+                library = page.goto(base + '/taste-styles')
+                assert library.status == 200
+                check(page, '스타일 전체 살펴보기')
+                assert page.locator('#style-list article').count() == 28
+                page.get_by_label('살펴볼 감각').select_option('aroma:fruit')
+                page.get_by_role('button', name='스타일 보기', exact=True).focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                check(page, '스타일 전체 살펴보기')
+                assert page.locator('#style-list article').count() > 0
+                assert page.locator('#style-list article').count() < 28
+                detail = page.locator('#style-list article h3 a').first
+                detail.focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                assert page.locator('.taste-style-detail dt').count() == 7
+                page.go_back()
+                assert page.get_by_label('살펴볼 감각').input_value() == 'aroma:fruit'
+                page.get_by_role('link', name='전체 보기', exact=True).focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                assert page.locator('#style-list article').count() == 28
+                assert page.goto(base + '/taste-styles?sense=invalid').status == 400
                 taste = page.goto(base + '/taste-explorer')
                 assert taste.status == 200
                 check(page, '나의 술 취향 살펴보기')
