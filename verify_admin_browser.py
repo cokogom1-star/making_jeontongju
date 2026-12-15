@@ -615,8 +615,9 @@ def main():
                     page.keyboard.press('Enter')
                 private_ok(navigation.value)
                 check(page, '주문 수집 기록')
-                assert page.locator('main li').count() == 6
-                assert 'HISTORY-01' in page.locator('main').inner_text()
+                assert [entry.split(' · ')[0] for entry in page.locator('main li').all_inner_texts()] == [
+                    'HISTORY-05', 'HISTORY-04', 'HISTORY-03', 'HISTORY-02',
+                    'HISTORY-01', 'PACKED', 'FIRST']
                 assert page.get_by_role('link', name='이전 수집 기록 보기 →').count() == 0
                 assert channel_rows() == lookup_before
 
