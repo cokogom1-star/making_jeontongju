@@ -149,6 +149,22 @@ def main():
                 check(page, '나의 술 취향 살펴보기')
                 assert page.locator('#taste-compare-title').count() == 1
                 assert page.locator('#taste-compare-result-title').count() == 0
+                detail_link = page.get_by_role('link', name='대표 감각 자세히 보기').first
+                detail_link.focus()
+                assert detail_link.evaluate('(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                assert page.locator('.taste-style-detail dt').count() == 7
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                return_link = page.get_by_role('link', name='내 답과 결과로 돌아가기')
+                return_link.focus()
+                assert return_link.evaluate('(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                assert page.locator('.taste-form input[name="aroma"][value="fruit"]').is_checked()
+                assert page.locator('.taste-form input[name="finish"][value="long"]').is_checked()
                 page.locator('#style-a').select_option('whisky-sherry')
                 page.locator('#style-b').select_option('traditional-makgeolli')
                 page.get_by_role('button', name='선택한 두 스타일 비교하기').focus()
@@ -156,6 +172,17 @@ def main():
                     page.keyboard.press('Enter')
                 assert navigation.value.status == 200
                 check(page, '나의 술 취향 살펴보기')
+                assert '셰리 캐스크 위스키와 달콤한 막걸리 비교' in page.locator(
+                    '#taste-compare-result-title').inner_text()
+                page.get_by_role('link', name='대표 감각 자세히 보기').first.focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                page.get_by_role('link', name='내 답과 결과로 돌아가기').focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
                 assert '셰리 캐스크 위스키와 달콤한 막걸리 비교' in page.locator(
                     '#taste-compare-result-title').inner_text()
                 assert page.locator('.taste-compare-scroll tbody tr').count() == 7
