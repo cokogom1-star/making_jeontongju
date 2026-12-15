@@ -2960,7 +2960,7 @@ def main():
                         {'source': 'cafe24', 'order_id': "' OR 1=1 --"},
                         {'source': 'cafe24', 'order_id': 'X' * 81},
                         {'source': 'cafe24', 'order_id': 'SHARED-ID', 'cursor': 'a'},
-                        {'source': 'cafe24'}, {'order_id': 'SHARED-ID'},
+                        {'order_id': 'SHARED-ID'},
                     ):
                         with self.subTest(args=args):
                             self.assertEqual(self.get(path, query_string=args).status_code, 400)
@@ -2970,6 +2970,51 @@ def main():
                         after = conn.execute('''SELECT source, order_id, status, created_at
                             FROM ourisul_order_notice ORDER BY source, order_id''').fetchall()
                     self.assertEqual(before, after)
+
+                def test_channel_inbox_source_filter_pages_and_recovers(self):
+                    import channel_inbox
+                    from html import unescape
+                    path = '/admin/orders/channels'
+                    stamp = datetime(2026, 10, 1, tzinfo=timezone.utc)
+                    with cafe24.database() as conn:
+                        for i in range(55):
+                            conn.execute('''INSERT INTO ourisul_order_notice
+                                (source, order_id, status, ordered_at, item_count, created_at)
+                                VALUES (%s, %s, 'FIRST', '2026-10-01', 0, %s)''',
+                                ('cafe24' if i % 2 else 'coupang', f'FILTER-{i:02}', stamp))
+                    first = self.get(path, query_string={'source': 'cafe24'})
+                    html = first.get_data(as_text=True)
+                    self.assertEqual(first.status_code, 200)
+                    self.assertEqual(html.count('<tr><td>'), 25)
+                    self.assertNotIn('<tr><td>coupang</td>', html)
+                    self.assertIn('aria-current="page">카페24', html)
+                    link = re.search(r'<a href="([^"]+)">이전 기록 보기 →</a>', html)
+                    self.assertIsNotNone(link)
+                    second_path = unescape(link.group(1))
+                    self.assertIn('source=cafe24', second_path)
+                    second = self.get(second_path)
+                    self.assertEqual(second.status_code, 200)
+                    self.assertEqual(second.get_data(as_text=True).count('<tr><td>'), 2)
+                    self.assertNotIn('<tr><td>coupang</td>', second.get_data(as_text=True))
+                    self.assertEqual(len(set(re.findall(r'<td>(FILTER-\d\d)</td>',
+                                                        html + second.get_data(as_text=True)))), 27)
+                    self.assertIn('source=cafe24', second.get_data(as_text=True))
+                    cursor = re.search(r'cursor=([^&"]+)', second_path).group(1)
+                    self.assertEqual(self.get(path, query_string={
+                        'source': 'coupang', 'cursor': cursor}).status_code, 400)
+                    for bad in ('', 'synthetic', 'cafe24%27'):
+                        self.assertEqual(self.get(path, query_string={'source': bad}).status_code, 400)
+                    self.assertEqual(self.get(path + '?source=cafe24&source=coupang').status_code, 400)
+                    self.assertEqual(self.get(path, query_string={
+                        'source': 'cafe24', 'order_id': 'FILTER-01', 'cursor': cursor}).status_code, 400)
+                    with patch.object(channel_inbox, 'saved_orders',
+                                      side_effect=psycopg.OperationalError('private database diagnostic')):
+                        failed = self.get(second_path)
+                    self.assertEqual(failed.status_code, 503)
+                    self.assertIn(second_path.replace('&', '&amp;'), failed.get_data(as_text=True))
+                    self.assertNotIn('private database diagnostic', failed.get_data(as_text=True))
+                    self.assertEqual(self.get(path, query_string={'source': 'cafe24',
+                                                                  'order_id': 'FILTER-01'}).status_code, 200)
 
                 def test_channel_inbox_history_is_bounded_and_snapshot_consistent(self):
                     import channel_inbox
@@ -3128,7 +3173,7 @@ def main():
                             path += '?cursor=' + page_cursor
                         for failure in (failing_connect, failing_read):
                             with patch.object(channel_inbox, 'saved_orders',
-                                              side_effect=lambda selected: original(selected, connect=failure)):
+                                              side_effect=lambda selected, **kwargs: original(selected, connect=failure, **kwargs)):
                                 result = self.get(path)
                             self.assertEqual(result.status_code, 503)
                             self.assertEqual(result.headers['Cache-Control'], 'no-store')
