@@ -614,10 +614,10 @@ def main():
                     }], cafe24.database)
                 lookup_before = channel_rows()
                 private_ok(page.goto(base + inbox_path))
-                assert page.get_by_label('채널').count() == 1
+                assert page.get_by_label('채널', exact=True).count() == 1
                 assert page.get_by_label('저장된 주문 ID').count() == 1
-                assert page.get_by_label('채널').locator('option').count() == 2
-                page.get_by_label('채널').select_option('cafe24')
+                assert page.get_by_label('채널', exact=True).locator('option').count() == 2
+                page.get_by_label('채널', exact=True).select_option('cafe24')
                 page.get_by_label('저장된 주문 ID').focus()
                 page.keyboard.type('BROWSER-01')
                 page.keyboard.press('Tab')
@@ -635,7 +635,7 @@ def main():
                 assert 'CAFE-CHANGED' in result_row.locator('td').nth(3).inner_text()
                 assert 'CAFE-OBSERVED' in result_row.locator('td').nth(4).inner_text()
                 assert 'OTHER-FIRST' not in page.locator('main').inner_text()
-                assert page.get_by_label('채널').input_value() == 'cafe24'
+                assert page.get_by_label('채널', exact=True).input_value() == 'cafe24'
                 assert page.get_by_label('저장된 주문 ID').input_value() == 'BROWSER-01'
                 scroll_region = page.get_by_role('region', name='저장된 주문 요약')
                 assert scroll_region.evaluate('(el) => el.scrollWidth > el.clientWidth')
@@ -668,7 +668,7 @@ def main():
                 assert channel_rows() == lookup_before
 
                 private_ok(page.goto(base + inbox_path + '?source=cafe24&order_id=BROWSER-01'))
-                page.get_by_label('채널').select_option('coupang')
+                page.get_by_label('채널', exact=True).select_option('coupang')
                 page.get_by_label('저장된 주문 ID').focus()
                 page.keyboard.press('ControlOrMeta+A')
                 page.keyboard.type('BROWSER-01')
