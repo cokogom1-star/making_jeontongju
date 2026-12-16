@@ -501,6 +501,25 @@ def main():
 
                 inbox_before = channel_rows()
                 private_ok(page.goto(base + inbox_path))
+                for source, label, expected in (('cafe24', '카페24', 13),
+                                                 ('coupang', '쿠팡', 14)):
+                    filter_nav = page.get_by_role('navigation', name='저장 기록 채널 필터')
+                    filter_link = filter_nav.get_by_role('link', name=label, exact=True)
+                    filter_link.focus()
+                    assert filter_link.evaluate('(el) => document.activeElement === el && el.matches(":focus-visible")')
+                    with page.expect_navigation() as navigation:
+                        page.keyboard.press('Enter')
+                    private_ok(navigation.value)
+                    check(page, '채널 주문 기록')
+                    assert page.locator('tbody tr').count() == expected
+                    assert set(page.locator('tbody tr td:first-child').all_inner_texts()) == {source}
+                    assert page.get_by_role('link', name='이전 기록 보기 →').count() == 0
+                    assert channel_rows() == inbox_before
+                page.get_by_role('navigation', name='저장 기록 채널 필터').get_by_role(
+                    'link', name='전체', exact=True).focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
                 check(page, '채널 주문 기록')
                 assert page.locator('tbody tr').count() == 25
                 assert 'PACKED' in page.locator('main').inner_text()
@@ -558,8 +577,8 @@ def main():
                 for path in (inbox_path, next_href):
                     for failed_connect in (failing_connect, failing_read):
                         with patch.object(channel_inbox, 'saved_orders',
-                                          side_effect=lambda selected: original_saved_orders(
-                                              selected, connect=failed_connect)):
+                                          side_effect=lambda selected, **kwargs: original_saved_orders(
+                                              selected, connect=failed_connect, **kwargs)):
                             failed = page.goto(base + path)
                         assert failed.status == 503, failed.url
                         assert failed.headers.get('cache-control') == 'no-store'
@@ -595,10 +614,10 @@ def main():
                     }], cafe24.database)
                 lookup_before = channel_rows()
                 private_ok(page.goto(base + inbox_path))
-                assert page.get_by_label('채널').count() == 1
+                assert page.get_by_label('채널', exact=True).count() == 1
                 assert page.get_by_label('저장된 주문 ID').count() == 1
-                assert page.get_by_label('채널').locator('option').count() == 2
-                page.get_by_label('채널').select_option('cafe24')
+                assert page.get_by_label('채널', exact=True).locator('option').count() == 2
+                page.get_by_label('채널', exact=True).select_option('cafe24')
                 page.get_by_label('저장된 주문 ID').focus()
                 page.keyboard.type('BROWSER-01')
                 page.keyboard.press('Tab')
@@ -616,7 +635,7 @@ def main():
                 assert 'CAFE-CHANGED' in result_row.locator('td').nth(3).inner_text()
                 assert 'CAFE-OBSERVED' in result_row.locator('td').nth(4).inner_text()
                 assert 'OTHER-FIRST' not in page.locator('main').inner_text()
-                assert page.get_by_label('채널').input_value() == 'cafe24'
+                assert page.get_by_label('채널', exact=True).input_value() == 'cafe24'
                 assert page.get_by_label('저장된 주문 ID').input_value() == 'BROWSER-01'
                 scroll_region = page.get_by_role('region', name='저장된 주문 요약')
                 assert scroll_region.evaluate('(el) => el.scrollWidth > el.clientWidth')
@@ -649,7 +668,7 @@ def main():
                 assert channel_rows() == lookup_before
 
                 private_ok(page.goto(base + inbox_path + '?source=cafe24&order_id=BROWSER-01'))
-                page.get_by_label('채널').select_option('coupang')
+                page.get_by_label('채널', exact=True).select_option('coupang')
                 page.get_by_label('저장된 주문 ID').focus()
                 page.keyboard.press('ControlOrMeta+A')
                 page.keyboard.type('BROWSER-01')
