@@ -51,7 +51,7 @@ pattern="[A-Za-z0-9_-]{1,80}" value="{{lookup_id or ''}}" autocomplete="off">
 <thead><tr><th scope="col">채널</th><th scope="col">주문 ID</th><th scope="col">최초 수집 당시 상태</th>
 <th scope="col">최근 수집 상태</th><th scope="col">최근 상태 변화 기록</th>
 <th scope="col">채널 주문 시각</th><th scope="col">저장 시각</th></tr></thead><tbody>
-{% for row in rows %}<tr><td>{{row.source}}</td><td>{{row.order_id}}</td><td>{{row.status}}</td>
+{% for row in rows %}<tr><td>{{row.source}}</td><td><a href="{{url_for('channel_inbox.history', source=row.source, order_id=row.order_id)}}" aria-label="{{row.source}} 주문 {{row.order_id}} 수집 기록 보기">{{row.order_id}}</a></td><td>{{row.status}}</td>
 <td>{% if row.observed_status is not none %}{{row.observed_status}}<br><small>저장 시각: <time datetime="{{row.observed_at}}">{{row.observed_at}}</time></small>{% elif row.ledger_unavailable %}수집 기록 저장소를 확인할 수 없음{% else %}수집 이력 없음{% endif %}</td>
 <td>{% if row.events %}<ol>{% for event in row.events %}<li>{{event.status}} <time datetime="{{event.observed_at}}">{{event.observed_at}}</time></li>{% endfor %}</ol>
 <small>최근 최대 {{history_size}}건 · 새 기록부터</small>{% elif row.ledger_unavailable %}수집 기록 저장소를 확인할 수 없음{% else %}수집 이력 없음{% endif %}</td>
