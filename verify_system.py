@@ -2864,8 +2864,9 @@ def main():
                     self.assertEqual(second.status_code, 200)
                     self.assertEqual(second.get_data(as_text=True).count('<tr><td>'), 2)
                     self.assertNotIn('이전 기록 보기 →', second.get_data(as_text=True))
-                    first_ids = re.findall(r'<td>(INBOX-\d\d)</td>', html)
-                    second_ids = re.findall(r'<td>(INBOX-\d\d)</td>', second.get_data(as_text=True))
+                    first_ids = re.findall(r'<td><a [^>]+>(INBOX-\d\d)</a></td>', html)
+                    second_ids = re.findall(r'<td><a [^>]+>(INBOX-\d\d)</a></td>',
+                                             second.get_data(as_text=True))
                     self.assertEqual(len(first_ids), 25)
                     self.assertEqual(len(second_ids), 2)
                     self.assertEqual(set(first_ids + second_ids), {f'INBOX-{i:02}' for i in range(27)})
