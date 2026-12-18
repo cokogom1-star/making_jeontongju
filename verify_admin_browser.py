@@ -137,6 +137,29 @@ def main():
                 assert library.status == 200
                 check(page, '스타일 전체 살펴보기')
                 assert page.locator('#style-list article').count() == 28
+                page.get_by_label('첫 번째 스타일').select_option('whisky-bourbon')
+                page.get_by_label('두 번째 스타일').select_option('beer-helles')
+                page.get_by_role('button', name='대표 감각 비교하기').focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                check(page, '버번 · 헬레스 라거')
+                assert page.locator('.taste-compare-scroll th[scope="row"]').count() == 7
+                assert page.locator('body').evaluate('(body) => body.scrollWidth <= innerWidth')
+                page.get_by_role('link', name='다른 스타일 비교하기').focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                page.get_by_label('두 번째 스타일').select_option('whisky-bourbon')
+                page.get_by_role('button', name='대표 감각 비교하기').focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 400
+                check(page, '비교할 스타일을 확인해 주세요')
+                page.get_by_role('link', name='스타일 목록으로 돌아가기').focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
                 page.get_by_label('살펴볼 감각').select_option('aroma:fruit')
                 page.get_by_role('button', name='스타일 보기', exact=True).focus()
                 with page.expect_navigation() as navigation:

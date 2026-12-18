@@ -36,6 +36,38 @@ class TasteLibraryTest(unittest.TestCase):
                       [('sense', 'aroma:fruit'), ('sense', 'aroma:fruit')]):
             self.assertEqual(self.client.get('/taste-styles', query_string=query).status_code, 400)
 
+    def test_answerless_comparison_uses_only_editorial_profiles(self):
+        first, second = TASTE_STYLES[0], TASTE_STYLES[8]
+        with patch('app.products_for_page', side_effect=AssertionError('provider access')):
+            library = self.client.get('/taste-styles').get_data(as_text=True)
+            self.assertIn('action="/taste-styles/compare"', library)
+            page = self.client.get('/taste-styles/compare', query_string={
+                'style_a': first['key'], 'style_b': second['key']})
+        html = page.get_data(as_text=True)
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.headers['Cache-Control'], 'no-store')
+        self.assertIn(f'{first["name"]} · {second["name"]}', html)
+        self.assertEqual(html.count('<th scope="row">'), len(TASTE_QUESTIONS))
+        self.assertIn('가로로 스크롤 가능', html)
+        self.assertNotIn('내 답과 같음', html)
+        self.assertNotIn('적합도 판정', html)
+        for index, (_, _, options) in enumerate(TASTE_QUESTIONS):
+            labels = {value: label for value, label, _ in options}
+            self.assertIn(f'<td>{labels[first["profile"][index]]}</td>', html)
+            self.assertIn(f'<td>{labels[second["profile"][index]]}</td>', html)
+
+    def test_comparison_rejects_missing_unknown_duplicate_and_same_styles(self):
+        first, second = TASTE_STYLES[0]['key'], TASTE_STYLES[1]['key']
+        for query in ({}, {'style_a': first},
+                      {'style_a': first, 'style_b': first},
+                      {'style_a': first, 'style_b': 'unknown'},
+                      {'style_a': first, 'style_b': second, 'sense': 'aroma:fruit'},
+                      [('style_a', first), ('style_a', second), ('style_b', second)]):
+            page = self.client.get('/taste-styles/compare', query_string=query)
+            self.assertEqual(page.status_code, 400)
+            self.assertIn('서로 다른 두 스타일을 골라 주세요', page.get_data(as_text=True))
+            self.assertIn('href="/taste-styles"', page.get_data(as_text=True))
+
 
 if __name__ == '__main__':
     unittest.main()
