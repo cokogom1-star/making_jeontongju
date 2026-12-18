@@ -2864,8 +2864,9 @@ def main():
                     self.assertEqual(second.status_code, 200)
                     self.assertEqual(second.get_data(as_text=True).count('<tr><td>'), 2)
                     self.assertNotIn('이전 기록 보기 →', second.get_data(as_text=True))
-                    first_ids = re.findall(r'<td>(INBOX-\d\d)</td>', html)
-                    second_ids = re.findall(r'<td>(INBOX-\d\d)</td>', second.get_data(as_text=True))
+                    first_ids = re.findall(r'<td><a [^>]+>(INBOX-\d\d)</a></td>', html)
+                    second_ids = re.findall(r'<td><a [^>]+>(INBOX-\d\d)</a></td>',
+                                             second.get_data(as_text=True))
                     self.assertEqual(len(first_ids), 25)
                     self.assertEqual(len(second_ids), 2)
                     self.assertEqual(set(first_ids + second_ids), {f'INBOX-{i:02}' for i in range(27)})
@@ -2945,7 +2946,7 @@ def main():
                     missing = self.get(path, query_string={'source': 'coupang', 'order_id': 'LOOKUP-00'})
                     self.assertEqual(missing.status_code, 200)
                     self.assertIn('일치하는 저장 기록이 없습니다', missing.get_data(as_text=True))
-                    self.assertNotIn('LOOKUP-00</td>', missing.get_data(as_text=True))
+                    self.assertNotIn('LOOKUP-00</a>', missing.get_data(as_text=True))
                     import channel_inbox
                     with patch.object(channel_inbox, 'saved_orders',
                                       side_effect=psycopg.OperationalError('private database diagnostic')):
@@ -2996,7 +2997,7 @@ def main():
                     self.assertEqual(second.status_code, 200)
                     self.assertEqual(second.get_data(as_text=True).count('<tr><td>'), 2)
                     self.assertNotIn('<tr><td>coupang</td>', second.get_data(as_text=True))
-                    self.assertEqual(len(set(re.findall(r'<td>(FILTER-\d\d)</td>',
+                    self.assertEqual(len(set(re.findall(r'<td><a [^>]+>(FILTER-\d\d)</a></td>',
                                                         html + second.get_data(as_text=True)))), 27)
                     self.assertIn('source=cafe24', second.get_data(as_text=True))
                     cursor = re.search(r'cursor=([^&"]+)', second_path).group(1)
@@ -3083,6 +3084,25 @@ def main():
                                 (source, order_id, stamp))
                     query = {'source': 'cafe24', 'order_id': 'HISTORY'}
                     self.assertEqual(self.client.get(path, query_string=query).status_code, 401)
+                    from html import unescape
+                    inbox_html = self.get('/admin/orders/channels').get_data(as_text=True)
+                    for source in ('cafe24', 'coupang'):
+                        row_link = re.search(
+                            rf'<tr><td>{source}</td><td><a href="([^"]+)" '
+                            rf'aria-label="{source} 주문 HISTORY 수집 기록 보기">HISTORY</a>',
+                            inbox_html)
+                        self.assertIsNotNone(row_link)
+                        target = unescape(row_link.group(1))
+                        self.assertIn('source=' + source, target)
+                        self.assertIn('order_id=HISTORY', target)
+                        self.assertEqual(self.client.get(target).status_code, 401)
+                        linked = self.get(target)
+                        self.assertEqual(linked.status_code, 200)
+                        if source == 'cafe24':
+                            self.assertIn('CHANGE-31', linked.get_data(as_text=True))
+                        else:
+                            self.assertIn('PRIVATE-OTHER', linked.get_data(as_text=True))
+                            self.assertNotIn('CHANGE-31', linked.get_data(as_text=True))
                     first = self.get(path, query_string=query)
                     self.assertEqual(first.status_code, 200)
                     self.assertEqual(first.headers['Cache-Control'], 'no-store')
@@ -3092,7 +3112,6 @@ def main():
                     self.assertIn('CHANGE-31', html)
                     self.assertNotIn('CHANGE-06', html)
                     self.assertNotIn('PRIVATE-OTHER', html)
-                    from html import unescape
                     link = re.search(r'<a href="([^"]+)">이전 수집 기록 보기 →</a>', html)
                     self.assertIsNotNone(link)
                     second = self.get(unescape(link.group(1)))

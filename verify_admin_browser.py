@@ -559,7 +559,30 @@ def main():
                 scroll_region.focus()
                 assert scroll_region.evaluate('(el) => document.activeElement === el')
                 page.keyboard.press('Tab')
-                assert next_link.evaluate('(el) => document.activeElement === el')
+                empty_history_link = page.get_by_role(
+                    'link', name='coupang 주문 BROWSER-26 수집 기록 보기')
+                assert empty_history_link.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '주문 수집 기록')
+                assert '이 주문의 저장된 상태 변화 기록이 없습니다' in page.locator('main').inner_text()
+                private_ok(page.goto(base + inbox_path))
+                row_link = page.get_by_role('link', name='cafe24 주문 BROWSER-25 수집 기록 보기')
+                row_link.focus()
+                assert row_link.evaluate('(el) => document.activeElement === el && el.matches(":focus-visible")')
+                assert row_link.get_attribute('href') == (
+                    inbox_path + '/history?source=cafe24&order_id=BROWSER-25')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '주문 수집 기록')
+                assert 'HISTORY-30' in page.locator('main').inner_text()
+                assert channel_rows() == inbox_before
+                private_ok(page.goto(base + inbox_path))
+                next_link = page.get_by_role('link', name='이전 기록 보기 →')
+                next_link.focus()
                 with page.expect_navigation() as navigation:
                     page.keyboard.press('Enter')
                 private_ok(navigation.value)
@@ -575,7 +598,7 @@ def main():
                 assert scroll_region.evaluate('(el) => el.scrollWidth > el.clientWidth')
                 scroll_region.focus()
                 assert scroll_region.evaluate('(el) => document.activeElement === el')
-                page.keyboard.press('Tab')
+                first_link.focus()
                 assert first_link.evaluate('(el) => document.activeElement === el')
                 with page.expect_navigation() as navigation:
                     page.keyboard.press('Enter')
