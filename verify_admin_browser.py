@@ -16,7 +16,7 @@ from pathlib import Path
 from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import patch
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 
 def check(page, heading):
@@ -137,6 +137,42 @@ def main():
                 assert library.status == 200
                 check(page, '스타일 전체 살펴보기')
                 assert page.locator('#style-list article').count() == 28
+                # Optional category and sense are intersected, while the
+                # unfiltered editorial library remains the default.
+                page.get_by_label('술 종류 (선택)').select_option('위스키')
+                page.get_by_label('살펴볼 감각').select_option('aroma:fruit')
+                page.get_by_role('button', name='스타일 보기', exact=True).focus()
+                assert page.get_by_role('button', name='스타일 보기', exact=True).evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                check(page, '스타일 전체 살펴보기')
+                assert page.get_by_label('술 종류 (선택)').input_value() == '위스키'
+                assert page.get_by_label('살펴볼 감각').input_value() == 'aroma:fruit'
+                assert 0 < page.locator('#style-list article').count() < 28
+                assert all('위스키' in text for text in
+                           page.locator('#style-list article .eyebrow').all_inner_texts())
+                page.get_by_label('살펴볼 감각').select_option('aroma:floral')
+                page.get_by_role('button', name='스타일 보기', exact=True).focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                check(page, '스타일 전체 살펴보기')
+                assert page.locator('#style-list article').count() == 0
+                assert '선택한 조건에 맞는 스타일이 없습니다' in page.locator('#style-list').inner_text()
+                reset_link = page.get_by_role('link', name='전체 보기', exact=True)
+                reset_link.focus()
+                assert reset_link.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                check(page, '스타일 전체 살펴보기')
+                assert page.locator('#style-list article').count() == 28
+                assert page.goto(base + '/taste-styles?category=없는술').status == 400
+                assert page.goto(base + '/taste-styles?category=위스키&category=맥주').status == 400
+                assert page.goto(base + '/taste-styles').status == 200
                 page.get_by_label('첫 번째 스타일').select_option('whisky-bourbon')
                 page.get_by_label('두 번째 스타일').select_option('beer-helles')
                 page.get_by_role('button', name='대표 감각 비교하기').focus()
@@ -824,7 +860,10 @@ def main():
                 assert failed.status == 503
                 check(page, '채널 주문 기록을 불러올 수 없습니다')
                 retry = page.get_by_role('link', name='이 페이지 다시 시도')
-                assert retry.get_attribute('href') == changed_path
+                retry_url = urlparse(retry.get_attribute('href'))
+                expected_url = urlparse(changed_path)
+                assert retry_url.path == expected_url.path
+                assert parse_qs(retry_url.query) == parse_qs(expected_url.query)
                 retry.focus()
                 with page.expect_navigation() as navigation:
                     page.keyboard.press('Enter')
