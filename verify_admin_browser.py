@@ -153,6 +153,23 @@ def main():
                 assert 0 < page.locator('#style-list article').count() < 28
                 assert all('위스키' in text for text in
                            page.locator('#style-list article .eyebrow').all_inner_texts())
+                page.get_by_label('살펴볼 감각').select_option('aroma:floral')
+                page.get_by_role('button', name='스타일 보기', exact=True).focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                check(page, '스타일 전체 살펴보기')
+                assert page.locator('#style-list article').count() == 0
+                assert '선택한 조건에 맞는 스타일이 없습니다' in page.locator('#style-list').inner_text()
+                reset_link = page.get_by_role('link', name='전체 보기', exact=True)
+                reset_link.focus()
+                assert reset_link.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                check(page, '스타일 전체 살펴보기')
+                assert page.locator('#style-list article').count() == 28
                 assert page.goto(base + '/taste-styles?category=없는술').status == 400
                 assert page.goto(base + '/taste-styles?category=위스키&category=맥주').status == 400
                 assert page.goto(base + '/taste-styles').status == 200
