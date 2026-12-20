@@ -44,8 +44,12 @@ pattern="[A-Za-z0-9_-]{1,80}" value="{{lookup_id or ''}}" autocomplete="off">
 <button>저장 기록 찾기</button></form>
 {% if lookup_id %}<p>선택한 채널과 정확히 일치하는 저장 기록만 표시합니다. 채널의 현재 주문 정보는 조회하지 않습니다.</p>{% endif %}
 <nav aria-label="저장 기록 채널 필터">채널별 기록:
-<a href="{{url_for('channel_inbox.inbox')}}" {% if not list_source %}aria-current="page"{% endif %}>전체</a>
-{% for key, label in sources.items() %} · <a href="{{url_for('channel_inbox.inbox', source=key)}}" {% if list_source == key %}aria-current="page"{% endif %}>{{label}}</a>{% endfor %}</nav>
+<a href="{{url_for('channel_inbox.inbox', **({'changed': '1'} if changed else {}))}}" {% if not list_source %}aria-current="page"{% endif %}>전체</a>
+{% for key, label in sources.items() %} · <a href="{{url_for('channel_inbox.inbox', source=key, **({'changed': '1'} if changed else {}))}}" {% if list_source == key %}aria-current="page"{% endif %}>{{label}}</a>{% endfor %}</nav>
+<nav aria-label="저장된 상태 변화 필터">상태 기록:
+<a href="{{url_for('channel_inbox.inbox', **({'source': list_source} if list_source else {}))}}" {% if not changed %}aria-current="page"{% endif %}>모든 주문</a> ·
+<a href="{{url_for('channel_inbox.inbox', changed='1', **({'source': list_source} if list_source else {}))}}" {% if changed %}aria-current="page"{% endif %}>저장된 상태가 바뀐 주문만</a></nav>
+{% if changed %}<p>서로 다른 상태가 두 가지 이상 저장된 주문만 표시합니다. 저장 이력의 변화이며 채널의 현재 상태를 뜻하지 않습니다.</p>{% endif %}
 {% if rows and lookup_id %}<p><a href="{{url_for('channel_inbox.history', source=lookup_source, order_id=lookup_id)}}">이 주문의 이전 수집 기록 보기</a></p>{% endif %}
 {% if rows %}<div class="scroll" role="region" aria-label="저장된 주문 요약" tabindex="0"><table><caption>저장된 주문 요약 (최대 25건)</caption>
 <thead><tr><th scope="col">채널</th><th scope="col">주문 ID</th><th scope="col">최초 수집 당시 상태</th>
@@ -56,9 +60,9 @@ pattern="[A-Za-z0-9_-]{1,80}" value="{{lookup_id or ''}}" autocomplete="off">
 <td>{% if row.events %}<ol>{% for event in row.events %}<li>{{event.status}} <time datetime="{{event.observed_at}}">{{event.observed_at}}</time></li>{% endfor %}</ol>
 <small>최근 최대 {{history_size}}건 · 새 기록부터</small>{% elif row.ledger_unavailable %}수집 기록 저장소를 확인할 수 없음{% else %}수집 이력 없음{% endif %}</td>
 <td>{{row.ordered_at}}</td><td><time datetime="{{row.created_at}}">{{row.created_at}}</time></td></tr>{% endfor %}
-</tbody></table></div>{% elif lookup_id %}<p>일치하는 저장 기록이 없습니다. 이 결과는 채널의 주문 존재 여부를 뜻하지 않습니다.</p>{% elif list_source %}<p>이 채널에 저장된 주문 기록이 없습니다.</p>{% else %}<p>저장된 채널 주문 기록이 없습니다.</p>{% endif %}
-{% if next_cursor %}<p><a href="{{url_for('channel_inbox.inbox', cursor=next_cursor, **({'source': list_source} if list_source else {}))}}">이전 기록 보기 →</a></p>{% endif %}
-{% if cursor_used or lookup_id %}<p><a href="{{url_for('channel_inbox.inbox', **({'source': list_source} if list_source else {}))}}">처음 기록으로 돌아가기</a></p>{% endif %}
+</tbody></table></div>{% elif lookup_id %}<p>일치하는 저장 기록이 없습니다. 이 결과는 채널의 주문 존재 여부를 뜻하지 않습니다.</p>{% elif changed %}<p>이 조건에 맞는 저장된 상태 변화 주문이 없습니다. 채널의 현재 상태를 뜻하지 않습니다.</p>{% elif list_source %}<p>이 채널에 저장된 주문 기록이 없습니다.</p>{% else %}<p>저장된 채널 주문 기록이 없습니다.</p>{% endif %}
+{% if next_cursor %}<p><a href="{{url_for('channel_inbox.inbox', cursor=next_cursor, source=list_source, changed='1' if changed else none)}}">이전 기록 보기 →</a></p>{% endif %}
+{% if cursor_used or lookup_id %}<p><a href="{{url_for('channel_inbox.inbox', source=list_source, changed='1' if changed else none)}}">처음 기록으로 돌아가기</a></p>{% endif %}
 </main></body></html>'''
 
 DB_RECOVERY = '''<!doctype html><html lang="ko"><head><meta charset="utf-8">
@@ -101,35 +105,51 @@ def decode_cursor(value):
         raise ValueError('Invalid cursor')
     try:
         raw = base64.urlsafe_b64decode(value + '=' * (-len(value) % 4))
-        stamp, source, order_id = json.loads(raw)
+        values = json.loads(raw)
+        if len(values) == 3:
+            stamp, source, order_id = values
+            filter_source, changed = None, False
+        else:
+            stamp, source, order_id, filter_source, changed = values
         parsed = datetime.fromisoformat(stamp)
     except (ValueError, TypeError, UnicodeDecodeError, binascii.Error) as exc:
         raise ValueError('Invalid cursor') from exc
     if (not isinstance(stamp, str) or parsed.tzinfo is None or
             source not in ('cafe24', 'coupang') or not isinstance(order_id, str) or
-            not ORDER_ID.fullmatch(order_id)):
+            not ORDER_ID.fullmatch(order_id) or filter_source not in (None, 'cafe24', 'coupang')
+            or type(changed) is not bool):
         raise ValueError('Invalid cursor')
-    return parsed, source, order_id
+    return parsed, source, order_id, filter_source, changed, len(values) == 3
 
 
-def encode_cursor(row):
-    raw = json.dumps([row[4].isoformat(), row[0], row[1]], separators=(',', ':')).encode()
+def encode_cursor(row, source=None, changed=False):
+    raw = json.dumps([row[4].isoformat(), row[0], row[1], source, changed], separators=(',', ':')).encode()
     return base64.urlsafe_b64encode(raw).decode().rstrip('=')
 
 
-def saved_orders(cursor=None, connect=database, exact=None, source=None):
+def saved_orders(cursor=None, connect=database, exact=None, source=None, changed=False):
     """One bounded page; no schema initialization or provider access on reads."""
     if exact is not None and cursor is not None:
         raise ValueError('Cursor and exact lookup cannot be combined')
     if source is not None and (source not in SOURCES or exact is not None):
         raise ValueError('Invalid source filter')
-    params = () if cursor is None else decode_cursor(cursor)
-    if source and params and params[1] != source:
-        raise ValueError('Cursor source mismatch')
+    if type(changed) is not bool or (changed and exact is not None):
+        raise ValueError('Invalid status filter')
+    decoded = None if cursor is None else decode_cursor(cursor)
+    if decoded and ((decoded[5] and (changed or (source and decoded[1] != source))) or
+                    (not decoded[5] and (decoded[3] != source or decoded[4] != changed))):
+        raise ValueError('Cursor filter mismatch')
+    params = () if decoded is None else decoded[:3]
     where = '' if cursor is None else 'AND (created_at, source, order_id) < (%s, %s, %s)'
     if source:
         where = 'AND source = %s ' + where
         params = (source,) + params
+    if changed:
+        where += ''' AND EXISTS (SELECT 1 FROM ourisul_channel_order_event changes
+            WHERE changes.source = ourisul_order_notice.source
+              AND changes.order_id = ourisul_order_notice.order_id
+            GROUP BY changes.source, changes.order_id
+            HAVING COUNT(DISTINCT changes.status) >= 2)'''
     if exact is not None:
         source, order_id = exact
         if source not in ('cafe24', 'coupang') or not isinstance(order_id, str) or not ORDER_ID.fullmatch(order_id):
@@ -142,6 +162,8 @@ def saved_orders(cursor=None, connect=database, exact=None, source=None):
             ledger_ready = all(conn.execute('SELECT to_regclass(%s)', (name,)).fetchone()[0]
                                is not None for name in ('ourisul_channel_order_state',
                                                      'ourisul_channel_order_event'))
+            if changed and not ledger_ready:
+                raise ChannelInboxUnavailable
             # The notice page is selected before joining history. Every visible
             # order gets at most HISTORY_SIZE events, ordered by durable event ID.
             page = '''WITH page AS (SELECT source, order_id, status, ordered_at, created_at
@@ -185,7 +207,7 @@ def saved_orders(cursor=None, connect=database, exact=None, source=None):
         return [], None
     last = rows[-1]
     next_cursor = encode_cursor((last['source'], last['order_id'], None, None,
-                                 datetime.fromisoformat(last['created_at']))) if len(keys) > PAGE_SIZE else None
+                                 datetime.fromisoformat(last['created_at'])), source, changed) if len(keys) > PAGE_SIZE else None
     return rows, next_cursor
 
 
@@ -265,11 +287,14 @@ def inbox():
     lookup_id = request.args.getlist('order_id')
     lookup = bool(lookup_id)
     list_source = lookup_source[0] if lookup_source and not lookup else None
+    changed_values = request.args.getlist('changed')
+    changed = changed_values == ['1']
     invalid_lookup = (lookup and (values or set(request.args) != {'source', 'order_id'}
                       or len(lookup_source) != 1 or len(lookup_id) != 1
                       or lookup_source[0] not in ('cafe24', 'coupang')
                       or not ORDER_ID.fullmatch(lookup_id[0])))
-    if (invalid_lookup or (not lookup and set(request.args) - {'cursor', 'source'})
+    if (invalid_lookup or (not lookup and set(request.args) - {'cursor', 'source', 'changed'})
+            or (changed_values and not changed)
             or len(values) > 1 or (values and not values[0])
             or (not lookup and lookup_source and
                 (len(lookup_source) != 1 or list_source not in SOURCES))):
@@ -279,11 +304,18 @@ def inbox():
         if lookup:
             rows, next_cursor = saved_orders(exact=(lookup_source[0], lookup_id[0]))
         else:
-            rows, next_cursor = saved_orders(values[0] if values else None, source=list_source)
+            rows, next_cursor = saved_orders(values[0] if values else None, source=list_source,
+                                             changed=changed)
     except ValueError:
         return '잘못된 페이지 주소입니다. /admin/orders/channels에서 다시 시작하세요.', 400, {
             'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
     except ChannelInboxUnavailable:
+        if changed:
+            return render_template_string(DB_RECOVERY, retry_url=url_for(
+                'channel_inbox.inbox', **({**({'cursor': values[0]} if values else {}),
+                                          **({'source': list_source} if list_source else {}),
+                                          'changed': '1'}))), 503, {
+                'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
         return '주문 기록을 불러올 수 없습니다.', 503, {
             'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
     except OperationalError:
@@ -292,11 +324,12 @@ def inbox():
             retry_url=url_for('channel_inbox.inbox', **(
                 {'source': lookup_source[0], 'order_id': lookup_id[0]} if lookup else
                 {**({'cursor': values[0]} if values else {}),
-                 **({'source': list_source} if list_source else {})}))
+                 **({'source': list_source} if list_source else {}),
+                 **({'changed': '1'} if changed else {})}))
         ), 503, {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
     response = render_template_string(PAGE, rows=rows, next_cursor=next_cursor,
                                       cursor_used=bool(values), history_size=HISTORY_SIZE,
                                       lookup_source=lookup_source[0] if lookup else None,
                                       lookup_id=lookup_id[0] if lookup else None,
-                                      list_source=list_source, sources=SOURCES)
+                                      list_source=list_source, sources=SOURCES, changed=changed)
     return response, 200, {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}

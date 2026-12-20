@@ -3017,6 +3017,53 @@ def main():
                     self.assertEqual(self.get(path, query_string={'source': 'cafe24',
                                                                   'order_id': 'FILTER-01'}).status_code, 200)
 
+                def test_channel_inbox_saved_status_changes_filter(self):
+                    from html import unescape
+                    path = '/admin/orders/channels'
+                    stamp = datetime(2026, 10, 1, tzinfo=timezone.utc)
+                    with cafe24.database() as conn:
+                        for source in ('cafe24', 'coupang'):
+                            for i in range(27):
+                                order_id = f'CHANGE-{i:02}'
+                                conn.execute('''INSERT INTO ourisul_order_notice
+                                    (source, order_id, status, ordered_at, item_count, created_at)
+                                    VALUES (%s, %s, 'FIRST', '2026-10-01', 0, %s)''',
+                                    (source, order_id, stamp))
+                                statuses = ('FIRST', 'SECOND', 'SECOND', 'SECOND', 'SECOND') if i < 26 else ('FIRST', 'FIRST')
+                                for status in statuses:
+                                    conn.execute('''INSERT INTO ourisul_channel_order_event
+                                        (source, order_id, status, observed_at)
+                                        VALUES (%s, %s, %s, %s)''',
+                                        (source, order_id, status, stamp))
+                    first = self.get(path, query_string={'source': 'cafe24', 'changed': '1'})
+                    html = first.get_data(as_text=True)
+                    self.assertEqual(first.status_code, 200)
+                    self.assertEqual(html.count('<tr><td>'), 25)
+                    self.assertIn('저장된 상태가 바뀐 주문만', html)
+                    self.assertNotIn('<tr><td>coupang</td>', html)
+                    self.assertNotIn('CHANGE-26</a>', html)
+                    link = re.search(r'<a href="([^"]+)">이전 기록 보기 →</a>', html)
+                    self.assertIsNotNone(link)
+                    second_path = unescape(link.group(1))
+                    self.assertIn('source=cafe24', second_path)
+                    self.assertIn('changed=1', second_path)
+                    second = self.get(second_path)
+                    self.assertEqual(second.status_code, 200)
+                    self.assertEqual(second.get_data(as_text=True).count('<tr><td>'), 1)
+                    cursor = re.search(r'cursor=([^&]+)', second_path).group(1)
+                    for args in ({'cursor': cursor, 'source': 'coupang', 'changed': '1'},
+                                 {'cursor': cursor, 'source': 'cafe24'},
+                                 {'cursor': cursor, 'changed': '1'},
+                                 {'source': 'cafe24', 'order_id': 'CHANGE-00', 'changed': '1'},
+                                 {'changed': '0'}, {'changed': '1', 'changed_duplicate': '1'}):
+                        self.assertEqual(self.get(path, query_string=args).status_code, 400)
+                    self.assertEqual(self.get(path + '?changed=1&changed=1').status_code, 400)
+                    with cafe24.database() as conn:
+                        conn.execute('DROP TABLE ourisul_channel_order_event, ourisul_channel_order_state')
+                    unavailable = self.get(path, query_string={'source': 'cafe24', 'changed': '1'})
+                    self.assertEqual(unavailable.status_code, 503)
+                    self.assertEqual(unavailable.headers['Cache-Control'], 'no-store')
+
                 def test_channel_inbox_history_is_bounded_and_snapshot_consistent(self):
                     import channel_inbox
                     from contextlib import contextmanager

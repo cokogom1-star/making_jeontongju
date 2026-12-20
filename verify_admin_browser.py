@@ -782,6 +782,57 @@ def main():
                 assert page.locator('tbody tr td').nth(1).inner_text() == 'BROWSER-01'
                 assert channel_rows() == lookup_before
 
+                # The status-change view uses saved observations only. Its
+                # links remain operable by keyboard at the 320px viewport.
+                private_ok(page.goto(base + inbox_path))
+                changed_link = page.get_by_role(
+                    'navigation', name='저장된 상태 변화 필터').get_by_role(
+                    'link', name='저장된 상태가 바뀐 주문만')
+                changed_link.focus()
+                assert changed_link.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '채널 주문 기록')
+                assert page.locator('tbody tr').count() == 2
+                assert set(page.locator('tbody tr td:nth-child(2)').all_inner_texts()) == {
+                    'BROWSER-01', 'BROWSER-25'}
+                assert 'changed=1' in page.url
+                assert 'TEST-browser-inbox' not in page.locator('main').inner_text()
+                assert channel_rows() == lookup_before
+                source_link = page.get_by_role(
+                    'navigation', name='저장 기록 채널 필터').get_by_role(
+                    'link', name='쿠팡', exact=True)
+                source_link.focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '채널 주문 기록')
+                assert 'changed=1' in page.url and 'source=coupang' in page.url
+                assert page.locator('tbody tr').count() == 0
+                assert '이 조건에 맞는 저장된 상태 변화 주문이 없습니다' in page.locator('main').inner_text()
+                assert channel_rows() == lookup_before
+                assert page.goto(base + inbox_path + '?changed=0').status == 400
+                assert page.goto(base + inbox_path + '?changed=1&source=cafe24&order_id=BROWSER-01').status == 400
+
+                changed_path = inbox_path + '?changed=1&source=cafe24'
+                with patch.object(channel_inbox, 'saved_orders',
+                                  side_effect=lambda *args, **kwargs: original_saved_orders(
+                                      *args, connect=failing_read, **kwargs)):
+                    failed = page.goto(base + changed_path)
+                assert failed.status == 503
+                check(page, '채널 주문 기록을 불러올 수 없습니다')
+                retry = page.get_by_role('link', name='이 페이지 다시 시도')
+                assert retry.get_attribute('href') == changed_path
+                retry.focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '채널 주문 기록')
+                assert page.locator('tbody tr').count() == 2
+                assert channel_rows() == lookup_before
+
                 from psycopg.conninfo import make_conninfo
                 sandbox_env = {'CUSTOMER_ORDER_REHEARSAL_ENABLED': 'true',
                                'CUSTOMER_REHEARSAL_DATABASE_URL': isolated_dsn,
