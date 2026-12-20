@@ -33,8 +33,37 @@ class TasteLibraryTest(unittest.TestCase):
 
     def test_invalid_or_duplicate_filters_rejected(self):
         for query in ({'sense': 'unknown:fruit'}, {'category': 'wine'},
-                      [('sense', 'aroma:fruit'), ('sense', 'aroma:fruit')]):
+                      {'category': '전통주', 'extra': 'x'},
+                      [('sense', 'aroma:fruit'), ('sense', 'aroma:fruit')],
+                      [('category', '맥주'), ('category', '와인')]):
             self.assertEqual(self.client.get('/taste-styles', query_string=query).status_code, 400)
+
+    def test_category_and_sense_filters_compose_without_changing_diagnosis(self):
+        with patch('app.products_for_page', side_effect=AssertionError('provider access')):
+            default = self.client.get('/taste-styles').get_data(as_text=True)
+            self.assertIn('value="" selected>모든 술 종류', default)
+            self.assertEqual(default.count('class="taste-style"'), len(TASTE_STYLES))
+            for category in dict.fromkeys(style['category'] for style in TASTE_STYLES):
+                for sense in ('', 'aroma:fruit', 'body:full'):
+                    page = self.client.get('/taste-styles', query_string={
+                        'category': category, 'sense': sense})
+                    html = page.get_data(as_text=True)
+                    axis, value = sense.split(':') if sense else (None, None)
+                    index = next((i for i, (key, _, _) in enumerate(TASTE_QUESTIONS)
+                                  if key == axis), None)
+                    expected = [style for style in TASTE_STYLES
+                                if style['category'] == category and
+                                (not sense or style['profile'][index] == value)]
+                    self.assertEqual(page.status_code, 200)
+                    self.assertEqual(html.count('class="taste-style"'), len(expected))
+                    self.assertIn(f'value="{category}" selected', html)
+                    for style in expected:
+                        self.assertIn(f'href="/taste-styles/{style["key"]}"', html)
+                    if not expected:
+                        self.assertIn('선택한 조건에 맞는 스타일이 없습니다', html)
+            explorer = self.client.get('/taste-explorer').get_data(as_text=True)
+            self.assertIn('끌리는 맛과 향을 골라 주세요', explorer)
+            self.assertNotIn('category-filter', explorer)
 
     def test_answerless_comparison_uses_only_editorial_profiles(self):
         first, second = TASTE_STYLES[0], TASTE_STYLES[8]
