@@ -3064,6 +3064,69 @@ def main():
                     self.assertEqual(unavailable.status_code, 503)
                     self.assertEqual(unavailable.headers['Cache-Control'], 'no-store')
 
+                def test_channel_inbox_pending_notice_filter(self):
+                    from html import unescape
+                    import channel_inbox
+                    path = '/admin/orders/channels'
+                    stamp = datetime(2026, 10, 1, tzinfo=timezone.utc)
+                    with cafe24.database() as conn:
+                        for source in ('cafe24', 'coupang'):
+                            for i in range(28):
+                                order_id = f'PENDING-{i:02}'
+                                conn.execute('''INSERT INTO ourisul_order_notice
+                                    (source, order_id, status, ordered_at, item_count,
+                                     created_at, delivered_at)
+                                    VALUES (%s, %s, 'FIRST', '2026-10-01', 0, %s, %s)''',
+                                    (source, order_id, stamp, stamp if i == 26 else None))
+                                for status in ('FIRST', 'SECOND') if i != 25 else ('FIRST',):
+                                    conn.execute('''INSERT INTO ourisul_channel_order_event
+                                        (source, order_id, status, observed_at)
+                                        VALUES (%s, %s, %s, %s)''',
+                                        (source, order_id, status, stamp))
+                    filters = {'source': 'cafe24', 'changed': '1', 'pending': '1'}
+                    first = self.get(path, query_string=filters)
+                    html = first.get_data(as_text=True)
+                    self.assertEqual(first.status_code, 200)
+                    self.assertEqual(html.count('<tr><td>'), 25)
+                    self.assertIn('실제 알림 미수신 여부', html)
+                    self.assertNotIn('<tr><td>coupang</td>', html)
+                    self.assertNotIn('PENDING-25</a>', html)
+                    self.assertNotIn('PENDING-26</a>', html)
+                    # The next-page cursor must retain the complete filter set.
+                    link = re.search(r'<a href="([^"]+)">이전 기록 보기 →</a>', html)
+                    self.assertIsNotNone(link)
+                    combined_path = unescape(link.group(1))
+                    self.assertIn('changed=1', combined_path)
+                    self.assertIn('pending=1', combined_path)
+                    self.assertEqual(self.get(combined_path).get_data(as_text=True).count('<tr><td>'), 1)
+                    pending_only = self.get(path, query_string={'source': 'cafe24', 'pending': '1'})
+                    page = pending_only.get_data(as_text=True)
+                    self.assertEqual(page.count('<tr><td>'), 25)
+                    link = re.search(r'<a href="([^"]+)">이전 기록 보기 →</a>', page)
+                    self.assertIsNotNone(link)
+                    second_path = unescape(link.group(1))
+                    self.assertIn('pending=1', second_path)
+                    self.assertIn('source=cafe24', second_path)
+                    self.assertEqual(self.get(second_path).get_data(as_text=True).count('<tr><td>'), 2)
+                    cursor = re.search(r'cursor=([^&]+)', second_path).group(1)
+                    for args in ({'cursor': cursor, 'source': 'coupang', 'pending': '1'},
+                                 {'cursor': cursor, 'source': 'cafe24'},
+                                 {'cursor': cursor, 'source': 'cafe24', 'changed': '1', 'pending': '1'},
+                                 {'source': 'cafe24', 'order_id': 'PENDING-00', 'pending': '1'},
+                                 {'pending': '0'}):
+                        self.assertEqual(self.get(path, query_string=args).status_code, 400)
+                    self.assertEqual(self.get(path + '?pending=1&pending=1').status_code, 400)
+                    with patch.object(channel_inbox, 'saved_orders',
+                                      side_effect=psycopg.OperationalError('private diagnostic')):
+                        failed = self.get(second_path)
+                    self.assertEqual(failed.status_code, 503)
+                    self.assertIn('pending=1', failed.get_data(as_text=True))
+                    self.assertNotIn('private diagnostic', failed.get_data(as_text=True))
+                    with cafe24.database() as conn:
+                        conn.execute('UPDATE ourisul_order_notice SET delivered_at = %s', (stamp,))
+                    empty = self.get(path, query_string=filters)
+                    self.assertIn('이 조건에 맞는 저장된 주문 기록이 없습니다', empty.get_data(as_text=True))
+
                 def test_channel_inbox_history_is_bounded_and_snapshot_consistent(self):
                     import channel_inbox
                     from contextlib import contextmanager
