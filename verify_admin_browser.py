@@ -872,6 +872,76 @@ def main():
                 assert page.locator('tbody tr').count() == 2
                 assert channel_rows() == lookup_before
 
+                # A missing saved success timestamp is an internal notice
+                # state, not proof that an external recipient did not receive it.
+                with cafe24.database() as conn:
+                    conn.execute('''UPDATE ourisul_order_notice SET delivered_at = %s
+                        WHERE (source, order_id) IN (('cafe24', 'BROWSER-25'),
+                                                    ('coupang', 'BROWSER-26'))''',
+                                 (datetime(2026, 10, 2, tzinfo=timezone.utc),))
+                pending_before = channel_rows()
+                private_ok(page.goto(base + inbox_path))
+                pending_link = page.get_by_role(
+                    'navigation', name='저장된 알림 전달 필터').get_by_role(
+                    'link', name='전달 성공 기록 없음')
+                pending_link.focus()
+                assert pending_link.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '채널 주문 기록')
+                assert page.locator('tbody tr').count() == 25
+                assert '실제 알림 미수신 여부' in page.locator('main').inner_text()
+                pending_next = page.get_by_role('link', name='이전 기록 보기 →')
+                pending_next_href = pending_next.get_attribute('href')
+                assert parse_qs(urlparse(pending_next_href).query)['pending'] == ['1']
+                pending_next.focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '채널 주문 기록')
+                assert page.locator('tbody tr').count() == 1
+                assert parse_qs(urlparse(page.url).query)['pending'] == ['1']
+                assert channel_rows() == pending_before
+
+                combined_path = inbox_path + '?source=cafe24&changed=1&pending=1'
+                private_ok(page.goto(base + combined_path))
+                check(page, '채널 주문 기록')
+                assert page.locator('tbody tr td:nth-child(2)').all_inner_texts() == ['BROWSER-01']
+                assert page.get_by_role('link', name='이전 기록 보기 →').count() == 0
+                source_link = page.get_by_role(
+                    'navigation', name='저장 기록 채널 필터').get_by_role(
+                    'link', name='쿠팡', exact=True)
+                source_link.focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '채널 주문 기록')
+                assert page.locator('tbody tr').count() == 0
+                assert '이 조건에 맞는 저장된 주문 기록이 없습니다' in page.locator('main').inner_text()
+                assert parse_qs(urlparse(page.url).query) == {
+                    'source': ['coupang'], 'changed': ['1'], 'pending': ['1']}
+                assert page.goto(base + inbox_path + '?pending=0').status == 400
+                assert page.goto(base + inbox_path + '?pending=1&pending=1').status == 400
+                assert page.goto(base + inbox_path + '?source=cafe24&order_id=BROWSER-01&pending=1').status == 400
+                with patch.object(channel_inbox, 'saved_orders',
+                                  side_effect=lambda *args, **kwargs: original_saved_orders(
+                                      *args, connect=failing_read, **kwargs)):
+                    failed = page.goto(base + combined_path)
+                assert failed.status == 503
+                check(page, '채널 주문 기록을 불러올 수 없습니다')
+                retry = page.get_by_role('link', name='이 페이지 다시 시도')
+                assert parse_qs(urlparse(retry.get_attribute('href')).query) == {
+                    'source': ['cafe24'], 'changed': ['1'], 'pending': ['1']}
+                retry.focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '채널 주문 기록')
+                assert page.locator('tbody tr td:nth-child(2)').all_inner_texts() == ['BROWSER-01']
+                assert channel_rows() == pending_before
+
                 from psycopg.conninfo import make_conninfo
                 sandbox_env = {'CUSTOMER_ORDER_REHEARSAL_ENABLED': 'true',
                                'CUSTOMER_REHEARSAL_DATABASE_URL': isolated_dsn,
