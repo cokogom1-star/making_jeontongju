@@ -94,7 +94,7 @@ def main():
             import test_orders
             import channel_inbox
             import customer_order
-            from app import app
+            from app import TASTE_AXIS_LABELS, TASTE_QUESTIONS, app
 
             # The loopback HTTP server has no TLS. Only this process relaxes the cookie flag.
             app.config.update(TESTING=True, SESSION_COOKIE_SECURE=False)
@@ -222,6 +222,38 @@ def main():
                 assert taste.status == 200
                 check(page, '나의 술 취향 살펴보기')
                 assert page.locator('#taste-compare-title').count() == 0
+                guide_link = page.get_by_role('link', name='일곱 감각의 표현 알아보기')
+                guide_link.focus()
+                assert guide_link.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                check(page, '일곱 감각 알아보기')
+                assert page.locator('.taste-results article').count() == 7
+                assert page.locator('.taste-results dt').count() == 21
+                assert '실제 상품의 맛이나 내 취향과의 적합도를 뜻하지 않습니다' in page.locator('main').inner_text()
+                for axis, (key, _, options) in zip(TASTE_AXIS_LABELS, TASTE_QUESTIONS):
+                    link = page.get_by_role('link', name=f'{axis} 질문에 답하기')
+                    link.focus()
+                    assert link.evaluate(
+                        '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                    with page.expect_navigation() as navigation:
+                        page.keyboard.press('Enter')
+                    assert navigation.value.status == 200
+                    check(page, '나의 술 취향 살펴보기')
+                    assert urlparse(page.url).fragment == f'taste-question-{key}'
+                    assert page.locator(f'#taste-question-{key} input').count() == len(options)
+                    assert page.locator('.taste-form input:checked').count() == 0
+                    private_guide = page.goto(base + '/taste-senses')
+                    assert private_guide.status == 200
+                    check(page, '일곱 감각 알아보기')
+                first_question = page.get_by_role('link', name='첫 질문부터 시작하기')
+                first_question.focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                check(page, '나의 술 취향 살펴보기')
                 for key, value in (('aroma', 'fruit'), ('sweetness', 'round'),
                                    ('body', 'full'), ('acidity', 'soft'),
                                    ('bitterness', 'low'), ('texture', 'clear'),
