@@ -44,14 +44,14 @@ pattern="[A-Za-z0-9_-]{1,80}" value="{{lookup_id or ''}}" autocomplete="off">
 <button>저장 기록 찾기</button></form>
 {% if lookup_id %}<p>선택한 채널과 정확히 일치하는 저장 기록만 표시합니다. 채널의 현재 주문 정보는 조회하지 않습니다.</p>{% endif %}
 <nav aria-label="저장 기록 채널 필터">채널별 기록:
-<a href="{{url_for('channel_inbox.inbox', **({'changed': '1'} if changed else {}), **({'pending': '1'} if pending else {}))}}" {% if not list_source %}aria-current="page"{% endif %}>전체</a>
-{% for key, label in sources.items() %} · <a href="{{url_for('channel_inbox.inbox', source=key, **({'changed': '1'} if changed else {}), **({'pending': '1'} if pending else {}))}}" {% if list_source == key %}aria-current="page"{% endif %}>{{label}}</a>{% endfor %}</nav>
+<a href="{{url_for('channel_inbox.inbox', changed='1' if changed else none, pending='1' if pending else none)}}" {% if not list_source %}aria-current="page"{% endif %}>전체</a>
+{% for key, label in sources.items() %} · <a href="{{url_for('channel_inbox.inbox', source=key, changed='1' if changed else none, pending='1' if pending else none)}}" {% if list_source == key %}aria-current="page"{% endif %}>{{label}}</a>{% endfor %}</nav>
 <nav aria-label="저장된 상태 변화 필터">상태 기록:
-<a href="{{url_for('channel_inbox.inbox', **({'source': list_source} if list_source else {}), **({'pending': '1'} if pending else {}))}}" {% if not changed %}aria-current="page"{% endif %}>모든 주문</a> ·
-<a href="{{url_for('channel_inbox.inbox', changed='1', **({'source': list_source} if list_source else {}), **({'pending': '1'} if pending else {}))}}" {% if changed %}aria-current="page"{% endif %}>저장된 상태가 바뀐 주문만</a></nav>
+<a href="{{url_for('channel_inbox.inbox', source=list_source, pending='1' if pending else none)}}" {% if not changed %}aria-current="page"{% endif %}>모든 주문</a> ·
+<a href="{{url_for('channel_inbox.inbox', source=list_source, changed='1', pending='1' if pending else none)}}" {% if changed %}aria-current="page"{% endif %}>저장된 상태가 바뀐 주문만</a></nav>
 <nav aria-label="저장된 알림 전달 필터">알림 전달 기록:
-<a href="{{url_for('channel_inbox.inbox', **({'source': list_source} if list_source else {}), **({'changed': '1'} if changed else {}))}}" {% if not pending %}aria-current="page"{% endif %}>전체</a> ·
-<a href="{{url_for('channel_inbox.inbox', pending='1', **({'source': list_source} if list_source else {}), **({'changed': '1'} if changed else {}))}}" {% if pending %}aria-current="page"{% endif %}>전달 성공 기록 없음</a></nav>
+<a href="{{url_for('channel_inbox.inbox', source=list_source, changed='1' if changed else none)}}" {% if not pending %}aria-current="page"{% endif %}>전체</a> ·
+<a href="{{url_for('channel_inbox.inbox', source=list_source, changed='1' if changed else none, pending='1')}}" {% if pending %}aria-current="page"{% endif %}>전달 성공 기록 없음</a></nav>
 {% if changed %}<p>서로 다른 상태가 두 가지 이상 저장된 주문만 표시합니다. 저장 이력의 변화이며 채널의 현재 상태를 뜻하지 않습니다.</p>{% endif %}
 {% if pending %}<p>저장된 알림 전달 성공 시각이 없는 주문만 표시합니다. 실제 알림 미수신 여부나 주문 처리 상태를 뜻하지 않습니다.</p>{% endif %}
 {% if rows and lookup_id %}<p><a href="{{url_for('channel_inbox.history', source=lookup_source, order_id=lookup_id)}}">이 주문의 이전 수집 기록 보기</a></p>{% endif %}
