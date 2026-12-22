@@ -3336,7 +3336,7 @@ def main():
                         self.assertNotIn('name="category"', text)
                         self.assertNotIn('taste-categories', text.split('<main id="main">', 1)[1])
                         self.assertIn('href="/taste-explorer"', self.get('/about').get_data(as_text=True))
-                        self.assertEqual(text.count('<fieldset>'), 7)
+                        self.assertEqual(text.count('<fieldset id="taste-question-'), 7)
                         self.assertEqual(text.count('type="radio"'), sum(len(q[2]) for q in TASTE_QUESTIONS))
                         self.assertEqual(text.count(' required '), sum(len(q[2]) for q in TASTE_QUESTIONS))
                         self.assertIn('action="/taste-explorer#taste-result"', text)
