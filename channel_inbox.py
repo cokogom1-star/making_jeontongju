@@ -55,6 +55,7 @@ pattern="[A-Za-z0-9_-]{1,80}" value="{{lookup_id or ''}}" autocomplete="off">
 {% if changed %}<p>서로 다른 상태가 두 가지 이상 저장된 주문만 표시합니다. 저장 이력의 변화이며 채널의 현재 상태를 뜻하지 않습니다.</p>{% endif %}
 {% if pending %}<p>저장된 알림 전달 성공 시각이 없는 주문만 표시합니다. 실제 알림 미수신 여부나 주문 처리 상태를 뜻하지 않습니다.</p>{% endif %}
 {% if rows and lookup_id %}<p><a href="{{url_for('channel_inbox.history', source=lookup_source, order_id=lookup_id)}}">이 주문의 이전 수집 기록 보기</a></p>{% endif %}
+{% if rows and lookup_id %}<p><a href="{{url_for('channel_inbox.notice', source=lookup_source, order_id=lookup_id)}}">이 주문의 알림 기록 보기</a></p>{% endif %}
 {% if rows %}<div class="scroll" role="region" aria-label="저장된 주문 요약" tabindex="0"><table><caption>저장된 주문 요약 (최대 25건)</caption>
 <thead><tr><th scope="col">채널</th><th scope="col">주문 ID</th><th scope="col">최초 수집 당시 상태</th>
 <th scope="col">최근 수집 상태</th><th scope="col">최근 상태 변화 기록</th>
@@ -63,7 +64,7 @@ pattern="[A-Za-z0-9_-]{1,80}" value="{{lookup_id or ''}}" autocomplete="off">
 <td>{% if row.observed_status is not none %}{{row.observed_status}}<br><small>저장 시각: <time datetime="{{row.observed_at}}">{{row.observed_at}}</time></small>{% elif row.ledger_unavailable %}수집 기록 저장소를 확인할 수 없음{% else %}수집 이력 없음{% endif %}</td>
 <td>{% if row.events %}<ol>{% for event in row.events %}<li>{{event.status}} <time datetime="{{event.observed_at}}">{{event.observed_at}}</time></li>{% endfor %}</ol>
 <small>최근 최대 {{history_size}}건 · 새 기록부터</small>{% elif row.ledger_unavailable %}수집 기록 저장소를 확인할 수 없음{% else %}수집 이력 없음{% endif %}</td>
-<td>{{row.ordered_at}}</td><td><time datetime="{{row.created_at}}">{{row.created_at}}</time></td></tr>{% endfor %}
+<td>{{row.ordered_at}}</td><td><time datetime="{{row.created_at}}">{{row.created_at}}</time><br><a href="{{url_for('channel_inbox.notice', source=row.source, order_id=row.order_id)}}" aria-label="{{row.source}} 주문 {{row.order_id}} 알림 기록 보기">알림 기록 보기</a></td></tr>{% endfor %}
 </tbody></table></div>{% elif lookup_id %}<p>일치하는 저장 기록이 없습니다. 이 결과는 채널의 주문 존재 여부를 뜻하지 않습니다.</p>{% elif changed and not pending %}<p>이 조건에 맞는 저장된 상태 변화 주문이 없습니다. 채널의 현재 상태를 뜻하지 않습니다.</p>{% elif changed or pending %}<p>이 조건에 맞는 저장된 주문 기록이 없습니다. 저장된 알림·상태 기록 기준이며 채널의 현재 상태를 뜻하지 않습니다.</p>{% elif list_source %}<p>이 채널에 저장된 주문 기록이 없습니다.</p>{% else %}<p>저장된 채널 주문 기록이 없습니다.</p>{% endif %}
 {% if next_cursor %}<p><a href="{{url_for('channel_inbox.inbox', cursor=next_cursor, source=list_source, changed='1' if changed else none, pending='1' if pending else none)}}">이전 기록 보기 →</a></p>{% endif %}
 {% if cursor_used or lookup_id %}<p><a href="{{url_for('channel_inbox.inbox', source=list_source, changed='1' if changed else none, pending='1' if pending else none)}}">처음 기록으로 돌아가기</a></p>{% endif %}
@@ -100,6 +101,33 @@ HISTORY_RECOVERY = '''<!doctype html><html lang="ko"><head><meta charset="utf-8"
 <meta name="robots" content="noindex,nofollow"><title>수집 기록을 불러올 수 없음 | 우리술</title>
 </head><body><main><h1>수집 기록을 불러올 수 없습니다</h1>
 <p>저장소 연결에 문제가 있어 기록을 확인하지 못했습니다. 기록이 없다는 뜻은 아닙니다.</p>
+<p><a href="{{retry_url}}">이 페이지 다시 시도</a></p>
+</main></body></html>'''
+
+NOTICE_PAGE = '''<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>저장된 알림 기록 | 우리술</title>
+<style>body{max-width:760px;margin:0 auto;padding:24px 18px;background:#f6f2e9;
+color:#24221e;font:16px/1.6 system-ui,sans-serif}dt{font-weight:700;margin-top:12px}
+dd{margin-left:0;overflow-wrap:anywhere}a{color:inherit}
+a:focus-visible{outline:3px solid #7b421f;outline-offset:3px}</style>
+</head><body><main><h1>저장된 알림 기록</h1>
+<p>채널: {{record.source}} · 주문 ID: {{record.order_id}}</p>
+<p>내부 저장 기록만 표시합니다. 전달 성공 기록이 없더라도 실제 Slack 미수신을 증명하지 않으며,
+주문의 결제·출고·배송 또는 채널의 현재 상태를 뜻하지 않습니다.</p>
+<dl><dt>전달 성공 기록</dt><dd>{% if record.delivered_at %}<time datetime="{{record.delivered_at}}">{{record.delivered_at}}</time>{% else %}없음{% endif %}</dd>
+<dt>저장된 시도 횟수</dt><dd>{{record.attempts}}회</dd>
+{% if not record.delivered_at %}<dt>저장된 다음 시도 예정 시각</dt><dd><time datetime="{{record.next_attempt_at}}">{{record.next_attempt_at}}</time></dd>
+<dt>내부 작업 잠금 만료 시각</dt><dd>{% if record.lease_until %}<time datetime="{{record.lease_until}}">{{record.lease_until}}</time>{% else %}잠금 기록 없음{% endif %}</dd>{% endif %}</dl>
+<p>예정 시각과 잠금은 내부 처리 기록이며 실제 재시도나 외부 수신을 보장하지 않습니다.</p>
+<p><a href="{{url_for('channel_inbox.inbox', source=record.source, order_id=record.order_id)}}">주문 요약으로 돌아가기</a></p>
+</main></body></html>'''
+
+NOTICE_RECOVERY = '''<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>알림 기록을 불러올 수 없음 | 우리술</title>
+</head><body><main><h1>알림 기록을 불러올 수 없습니다</h1>
+<p>저장소 연결에 문제가 있어 알림 기록을 확인하지 못했습니다. 기록이 없다는 뜻은 아닙니다.</p>
 <p><a href="{{retry_url}}">이 페이지 다시 시도</a></p>
 </main></body></html>'''
 
@@ -260,6 +288,47 @@ def saved_history(source, order_id, before=None, connect=database):
         raw = json.dumps([source, order_id, visible[-1][0]], separators=(',', ':')).encode()
         next_cursor = base64.urlsafe_b64encode(raw).decode().rstrip('=')
     return events, next_cursor
+
+
+def saved_notice(source, order_id, connect=database):
+    """Read one persisted notification summary without claiming external receipt."""
+    if source not in SOURCES or not isinstance(order_id, str) or not ORDER_ID.fullmatch(order_id):
+        raise ValueError('Invalid order identity')
+    with connect() as conn:
+        conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+        row = conn.execute('''SELECT source, order_id, delivered_at, attempts,
+                next_attempt_at, lease_until FROM ourisul_order_notice
+                WHERE source = %s AND order_id = %s''', (source, order_id)).fetchone()
+    if row is None:
+        return None
+    return dict(source=row[0], order_id=row[1],
+                delivered_at=row[2].isoformat() if row[2] else None,
+                attempts=row[3], next_attempt_at=row[4].isoformat(),
+                lease_until=row[5].isoformat() if row[5] else None)
+
+
+@bp.get('/admin/orders/channels/notice')
+@protected
+def notice():
+    if (set(request.args) != {'source', 'order_id'} or
+            any(len(request.args.getlist(key)) != 1 for key in request.args)):
+        return '잘못된 알림 기록 주소입니다.', 400, {
+            'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+    source, order_id = request.args['source'], request.args['order_id']
+    try:
+        record = saved_notice(source, order_id)
+    except ValueError:
+        return '잘못된 알림 기록 주소입니다.', 400, {
+            'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+    except (OperationalError, UndefinedTable):
+        return render_template_string(NOTICE_RECOVERY, retry_url=url_for(
+            'channel_inbox.notice', source=source, order_id=order_id)), 503, {
+            'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+    if record is None:
+        return '일치하는 저장 알림 기록이 없습니다. 채널의 주문 존재 여부를 뜻하지 않습니다.', 404, {
+            'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+    return render_template_string(NOTICE_PAGE, record=record), 200, {
+        'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
 
 
 @bp.get('/admin/orders/channels/history')
