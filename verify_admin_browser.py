@@ -209,7 +209,37 @@ def main():
                 with page.expect_navigation() as navigation:
                     page.keyboard.press('Enter')
                 assert navigation.value.status == 200
+                detail_name = page.locator('h1').inner_text()
+                check(page, detail_name)
                 assert page.locator('.taste-style-detail dt').count() == 7
+                first_style = page.locator('input[name="style_a"]').input_value()
+                assert first_style != 'beer-helles'
+                other_style = page.get_by_label('비교할 스타일')
+                assert other_style.locator('option').count() == 27
+                assert other_style.locator('option[value="' + first_style + '"]').count() == 0
+                for _ in range(30):
+                    page.keyboard.press('Tab')
+                    if other_style.evaluate('(el) => document.activeElement === el'):
+                        break
+                assert other_style.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                target_index = other_style.locator('option').evaluate_all(
+                    '(options) => options.findIndex((option) => option.value === "beer-helles")')
+                assert target_index >= 0
+                page.keyboard.press('Home')
+                for _ in range(target_index):
+                    page.keyboard.press('ArrowDown')
+                assert other_style.input_value() == 'beer-helles'
+                page.keyboard.press('Tab')
+                assert page.get_by_role('button', name='대표 감각 비교하기').evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                check(page, detail_name + ' · 헬레스 라거')
+                assert page.locator('.taste-compare-scroll tbody tr').count() == 7
+                page.go_back()
+                assert page.locator('h1').inner_text() == detail_name
                 page.go_back()
                 assert page.get_by_label('살펴볼 감각').input_value() == 'aroma:fruit'
                 page.get_by_role('link', name='전체 보기', exact=True).focus()
@@ -1238,7 +1268,8 @@ def main():
                 browser.close()
             report['passed'] = True
             report['customer_synthetic_order_id'] = fictional_id
-            report['checks'] = ['keyboard rehearsal and three transitions',
+            report['checks'] = ['320px detail comparison keyboard flow, seven rows and page width',
+                                'keyboard rehearsal and three transitions',
                                 'customer 320px inline quantity recovery with retained valid choice and no ledger writes',
                                 'customer same-ID mock timeout, defer, retry, delivered and admin transitions',
                                 'customer final receipt, keyboard refresh and recent-ID link, read-only lookup and cross-session denial',
