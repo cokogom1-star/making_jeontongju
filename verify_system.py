@@ -3127,6 +3127,66 @@ def main():
                     empty = self.get(path, query_string=filters)
                     self.assertIn('이 조건에 맞는 저장된 주문 기록이 없습니다', empty.get_data(as_text=True))
 
+                def test_channel_inbox_ready_retry_filter_is_read_only(self):
+                    from html import unescape
+                    import channel_inbox
+                    path = '/admin/orders/channels'
+                    with cafe24.database() as conn:
+                        for i in range(29):
+                            conn.execute('''INSERT INTO ourisul_order_notice
+                                (source, order_id, status, ordered_at, item_count,
+                                 next_attempt_at, lease_until, delivered_at)
+                                VALUES ('cafe24', %s, 'FIRST', '2026-10-01', 0,
+                                        now() - interval '1 hour', NULL, NULL)''',
+                                (f'READY-{i:02}',))
+                        conn.execute('''UPDATE ourisul_order_notice
+                            SET next_attempt_at = now() + interval '1 day'
+                            WHERE order_id = 'READY-00' ''')
+                        conn.execute('''UPDATE ourisul_order_notice
+                            SET lease_until = now() + interval '1 day'
+                            WHERE order_id = 'READY-01' ''')
+                        conn.execute('''UPDATE ourisul_order_notice
+                            SET delivered_at = now()
+                            WHERE order_id = 'READY-02' ''')
+                        conn.execute('''UPDATE ourisul_order_notice
+                            SET lease_until = now() - interval '1 hour'
+                            WHERE order_id = 'READY-03' ''')
+                        before = conn.execute('''SELECT order_id, delivered_at, attempts,
+                            next_attempt_at, lease_until FROM ourisul_order_notice
+                            WHERE order_id LIKE 'READY-%' ORDER BY order_id''').fetchall()
+                    first = self.get(path, query_string={'source': 'cafe24', 'ready': '1'})
+                    html = first.get_data(as_text=True)
+                    self.assertEqual(first.status_code, 200)
+                    self.assertEqual(html.count('<tr><td>'), 25)
+                    self.assertIn('현재 재시도 대상', html)
+                    self.assertIn('이 화면은 재시도를 실행하지 않습니다', html)
+                    for absent in ('READY-00</a>', 'READY-01</a>', 'READY-02</a>'):
+                        self.assertNotIn(absent, html)
+                    self.assertIn('READY-03</a>', html)
+                    link = re.search(r'<a href="([^"]+)">이전 기록 보기 →</a>', html)
+                    self.assertIsNotNone(link)
+                    second_path = unescape(link.group(1))
+                    self.assertIn('ready=1', second_path)
+                    self.assertEqual(self.get(second_path).get_data(as_text=True).count('<tr><td>'), 1)
+                    cursor = re.search(r'cursor=([^&]+)', second_path).group(1)
+                    for args in ({'cursor': cursor, 'source': 'cafe24'},
+                                 {'cursor': cursor, 'source': 'coupang', 'ready': '1'},
+                                 {'source': 'cafe24', 'order_id': 'READY-03', 'ready': '1'},
+                                 {'ready': '0'}):
+                        self.assertEqual(self.get(path, query_string=args).status_code, 400)
+                    self.assertEqual(self.get(path + '?ready=1&ready=1').status_code, 400)
+                    with patch.object(channel_inbox, 'saved_orders',
+                                      side_effect=psycopg.OperationalError('private diagnostic')):
+                        failed = self.get(second_path)
+                    self.assertEqual(failed.status_code, 503)
+                    self.assertIn('ready=1', failed.get_data(as_text=True))
+                    self.assertNotIn('private diagnostic', failed.get_data(as_text=True))
+                    with cafe24.database() as conn:
+                        after = conn.execute('''SELECT order_id, delivered_at, attempts,
+                            next_attempt_at, lease_until FROM ourisul_order_notice
+                            WHERE order_id LIKE 'READY-%' ORDER BY order_id''').fetchall()
+                    self.assertEqual(before, after)
+
                 def test_channel_notice_detail_reads_one_saved_delivery_record(self):
                     import channel_inbox
                     from html import unescape
