@@ -937,6 +937,21 @@ def main():
                 assert parse_qs(urlparse(page.url).query)['pending'] == ['1']
                 assert channel_rows() == pending_before
 
+                # The per-order notice page remains private and keyboard
+                # reachable on the narrow admin viewport.
+                private_ok(page.goto(base + inbox_path + '?source=cafe24&order_id=BROWSER-01'))
+                detail_link = page.get_by_role('link', name='이 주문의 알림 기록 보기')
+                detail_link.focus()
+                assert detail_link.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '저장된 알림 기록')
+                assert '실제 Slack 미수신을 증명하지 않으며' in page.locator('main').inner_text()
+                assert 'BROWSER-01' in page.locator('main').inner_text()
+                assert channel_rows() == pending_before
+
                 combined_path = inbox_path + '?source=cafe24&changed=1&pending=1'
                 private_ok(page.goto(base + combined_path))
                 check(page, '채널 주문 기록')

@@ -3127,6 +3127,65 @@ def main():
                     empty = self.get(path, query_string=filters)
                     self.assertIn('이 조건에 맞는 저장된 주문 기록이 없습니다', empty.get_data(as_text=True))
 
+                def test_channel_notice_detail_reads_one_saved_delivery_record(self):
+                    import channel_inbox
+                    from html import unescape
+                    path = '/admin/orders/channels/notice'
+                    stamp = datetime(2026, 10, 1, tzinfo=timezone.utc)
+                    with cafe24.database() as conn:
+                        for source, delivered, attempts in (
+                                ('cafe24', None, 2), ('coupang', stamp, 3)):
+                            conn.execute('''INSERT INTO ourisul_order_notice
+                                (source, order_id, status, ordered_at, item_count,
+                                 delivered_at, attempts, next_attempt_at, lease_until)
+                                VALUES (%s, 'NOTICE-ONE', 'FIRST', '2026-10-01', 0,
+                                        %s, %s, %s, %s)''',
+                                (source, delivered, attempts, stamp,
+                                 stamp if source == 'cafe24' else None))
+                        before = conn.execute('''SELECT source, order_id, delivered_at,
+                            attempts, next_attempt_at, lease_until FROM ourisul_order_notice
+                            ORDER BY source''').fetchall()
+                    query = {'source': 'cafe24', 'order_id': 'NOTICE-ONE'}
+                    self.assertEqual(self.client.get(path, query_string=query).status_code, 401)
+                    inbox = self.get('/admin/orders/channels').get_data(as_text=True)
+                    link = re.search(r'<a href="([^"]+)" aria-label="cafe24 주문 NOTICE-ONE 알림 기록 보기">', inbox)
+                    self.assertIsNotNone(link)
+                    self.assertEqual(unescape(link.group(1)), path + '?source=cafe24&order_id=NOTICE-ONE')
+                    response = self.get(path, query_string=query)
+                    html = response.get_data(as_text=True)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.headers['Cache-Control'], 'no-store')
+                    self.assertIn('2회', html)
+                    self.assertIn('저장된 다음 시도 예정 시각', html)
+                    self.assertIn('내부 작업 잠금 만료 시각', html)
+                    self.assertIn('실제 Slack 미수신을 증명하지 않으며', html)
+                    self.assertNotIn('coupang', html)
+                    delivered_page = self.get(path, query_string={
+                        'source': 'coupang', 'order_id': 'NOTICE-ONE'}).get_data(as_text=True)
+                    self.assertIn('3회', delivered_page)
+                    self.assertIn(stamp.isoformat(), delivered_page)
+                    self.assertNotIn('저장된 다음 시도 예정 시각', delivered_page)
+                    for bad in ({'source': 'synthetic', 'order_id': 'NOTICE-ONE'},
+                                {'source': 'cafe24', 'order_id': ''},
+                                {'source': 'cafe24', 'order_id': 'NOTICE-ONE', 'pending': '1'},
+                                {'order_id': 'NOTICE-ONE'}):
+                        self.assertEqual(self.get(path, query_string=bad).status_code, 400)
+                    self.assertEqual(self.get(path + '?source=cafe24&source=coupang&order_id=NOTICE-ONE').status_code, 400)
+                    missing = self.get(path, query_string={
+                        'source': 'cafe24', 'order_id': 'MISSING'})
+                    self.assertEqual(missing.status_code, 404)
+                    with patch.object(channel_inbox, 'saved_notice',
+                                      side_effect=psycopg.OperationalError('private database diagnostic')):
+                        unavailable = self.get(path, query_string=query)
+                    self.assertEqual(unavailable.status_code, 503)
+                    self.assertIn('source=cafe24', unavailable.get_data(as_text=True))
+                    self.assertNotIn('private database diagnostic', unavailable.get_data(as_text=True))
+                    with cafe24.database() as conn:
+                        after = conn.execute('''SELECT source, order_id, delivered_at,
+                            attempts, next_attempt_at, lease_until FROM ourisul_order_notice
+                            ORDER BY source''').fetchall()
+                    self.assertEqual(before, after)
+
                 def test_channel_inbox_history_is_bounded_and_snapshot_consistent(self):
                     import channel_inbox
                     from contextlib import contextmanager
