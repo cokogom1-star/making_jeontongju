@@ -1,0 +1,9 @@
+# Taste result refinement handoff — 2026-12-26
+
+Branch: `feature/taste-result-refine-dec26`. The changed files were checked against main `6a282664d84596d118f741c115789cd3ca173709` before publication.
+
+After completing the seven-question explorer, visitors can change any of the seven choices in a compact form within the result and recompute the editorial result. The native selects retain all current choices; submission uses the existing `/taste-explorer` GET validation and returns to `#taste-result`. The original question-first form, style comparison, and restart link remain. A new submission intentionally clears the prior style-pair comparison because its “my answer” columns would be stale. No answer is stored, and no new ranking, product taste tag, fit score, provider call, or purchase action is introduced.
+
+Official public reference: [Whisky.com flavour classification](https://www.whisky.com/flavour/classification-of-the-flavour.html) organizes aroma, flavour, and finish terms for people to explore. Ourisul applies only the broad idea of revisiting sensory choices; our seven-axis editorial vocabulary and compact result form are our own. No text, design, or product claim was copied.
+
+Focused checks: `../catalog_review_venv/bin/python -m unittest -q test_taste_comparison test_taste_library test_taste_style_detail test_taste_sense_guide` (15 passed), browser verifier compilation, and `git diff --check`. The CI browser script checks the result form at 320px, keyboard focus and arrow-key change, resubmission, retained other choices, no horizontal overflow, and reversal before the existing detail/compare flow. Full system and rendered browser verification require CI's disposable PostgreSQL and Chromium on the exact PR head. Independent QA should verify both question-first entry and result refinement, including invalid query recovery. Merge, main CI, deployment, and live activation remain separate gates.
