@@ -68,6 +68,29 @@ class TasteStyleDetailTests(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertEqual(self.client.get(path, query_string=args).status_code, 400)
 
+    @patch('app.products_for_page', side_effect=AssertionError('provider access'))
+    def test_detail_can_compare_with_another_existing_style(self, _provider):
+        first, second = TASTE_STYLES[:2]
+        detail = self.client.get('/taste-styles/' + first['key'])
+        text = detail.get_data(as_text=True)
+        self.assertEqual(detail.status_code, 200)
+        self.assertIn('action="/taste-styles/compare"', text)
+        self.assertIn(f'name="style_a" value="{first["key"]}"', text)
+        self.assertIn('<label for="detail-style-b">비교할 스타일</label>', text)
+        self.assertIn('<select id="detail-style-b" name="style_b" required>', text)
+        self.assertEqual(text.count('<option value='), len(TASTE_STYLES) - 1)
+        self.assertNotIn(f'<option value="{first["key"]}"', text)
+        self.assertIn(f'<option value="{second["key"]}">', text)
+        comparison = self.client.get('/taste-styles/compare', query_string={
+            'style_a': first['key'], 'style_b': second['key']})
+        self.assertEqual(comparison.status_code, 200)
+        self.assertIn('<caption>두 편집형 스타일의 대표 감각</caption>',
+                      comparison.get_data(as_text=True))
+        same = self.client.get('/taste-styles/compare', query_string={
+            'style_a': first['key'], 'style_b': first['key']})
+        self.assertEqual(same.status_code, 400)
+        self.assertIn('스타일 목록으로 돌아가기', same.get_data(as_text=True))
+
 
 if __name__ == '__main__':
     unittest.main()
