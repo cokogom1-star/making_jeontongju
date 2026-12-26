@@ -21,7 +21,7 @@ class TasteComparisonTests(unittest.TestCase):
             answered = self.get().get_data(as_text=True)
             self.assertIn('id="taste-compare-title"', answered)
             self.assertNotIn('id="taste-compare-result-title"', answered)
-            self.assertEqual(answered.count('<option value="'), 2 * len(TASTE_STYLES))
+            self.assertEqual(answered.count('<option value="'), 2 * len(TASTE_STYLES) + 21)
             compared = self.get({'style_a': 'whisky-sherry',
                                  'style_b': 'traditional-makgeolli'})
             self.assertEqual(compared.status_code, 200)
@@ -33,6 +33,28 @@ class TasteComparisonTests(unittest.TestCase):
             self.assertIn('name="style_a" required', text)
             self.assertIn('name="style_b" required', text)
             self.assertEqual(compared.headers['Cache-Control'], 'no-store')
+
+    def test_refine_completed_choices_without_reanswering(self):
+        with patch('app.products_for_page', side_effect=AssertionError('catalog called')):
+            initial = self.client.get('/taste-explorer').get_data(as_text=True)
+            self.assertNotIn('id="taste-refine-title"', initial)
+            answered = self.get()
+            html = answered.get_data(as_text=True)
+            self.assertIn('id="taste-refine-title"', html)
+            self.assertIn('<form method="get" action="/taste-explorer#taste-result"><div class="taste-refine-grid">', html)
+            self.assertEqual(html.count('<select id="refine-'), 7)
+            for key, value in self.answers.items():
+                self.assertIn(f'<select id="refine-{key}" name="{key}" required>', html)
+                self.assertIn(f'<option value="{value}" selected>', html)
+            changed = self.get({'aroma': 'grain'})
+            changed_html = changed.get_data(as_text=True)
+            self.assertEqual(changed.status_code, 200)
+            self.assertIn('<option value="grain" selected>', changed_html)
+            self.assertIn('<option value="long" selected>', changed_html)
+            self.assertNotEqual(html.split('나의 취향 코드: ', 1)[1].split('</h2>', 1)[0],
+                                changed_html.split('나의 취향 코드: ', 1)[1].split('</h2>', 1)[0])
+            self.assertEqual(changed.headers['Cache-Control'], 'no-store')
+            self.assertEqual(self.get({'aroma': 'invalid'}).status_code, 400)
 
     def test_all_axes_map_exact_editorial_labels_and_matches(self):
         first = next(s for s in TASTE_STYLES if s['key'] == 'whisky-sherry')
