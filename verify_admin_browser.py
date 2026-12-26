@@ -296,6 +296,26 @@ def main():
                 check(page, '나의 술 취향 살펴보기')
                 assert page.locator('#taste-compare-title').count() == 1
                 assert page.locator('#taste-compare-result-title').count() == 0
+                assert page.locator('.taste-refine select').count() == 7
+                assert page.locator('#refine-aroma').input_value() == 'fruit'
+                assert page.locator('#refine-finish').input_value() == 'long'
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                refine_aroma = page.locator('#refine-aroma')
+                refine_aroma.focus()
+                assert refine_aroma.evaluate('(el) => document.activeElement === el && el.matches(":focus-visible")')
+                page.keyboard.press('ArrowDown')
+                assert refine_aroma.input_value() == 'floral'
+                page.get_by_role('button', name='바꾼 감각으로 다시 보기').focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                assert page.locator('#refine-aroma').input_value() == 'floral'
+                assert page.locator('#refine-finish').input_value() == 'long'
+                assert page.locator('.taste-form input[name="aroma"][value="floral"]').is_checked()
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                page.locator('#refine-aroma').select_option('fruit')
+                page.get_by_role('button', name='바꾼 감각으로 다시 보기').click()
+                assert page.locator('#refine-aroma').input_value() == 'fruit'
                 detail_link = page.get_by_role('link', name='대표 감각 자세히 보기').first
                 detail_link.focus()
                 assert detail_link.evaluate('(el) => document.activeElement === el && el.matches(":focus-visible")')
