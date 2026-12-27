@@ -3162,12 +3162,13 @@ def main():
                     self.assertIn('이 화면은 재시도를 실행하지 않습니다', html)
                     for absent in ('READY-00</a>', 'READY-01</a>', 'READY-02</a>'):
                         self.assertNotIn(absent, html)
-                    self.assertIn('READY-03</a>', html)
                     link = re.search(r'<a href="([^"]+)">이전 기록 보기 →</a>', html)
                     self.assertIsNotNone(link)
                     second_path = unescape(link.group(1))
                     self.assertIn('ready=1', second_path)
-                    self.assertEqual(self.get(second_path).get_data(as_text=True).count('<tr><td>'), 1)
+                    second_html = self.get(second_path).get_data(as_text=True)
+                    self.assertEqual(second_html.count('<tr><td>'), 1)
+                    self.assertIn('READY-03</a>', second_html)
                     cursor = re.search(r'cursor=([^&]+)', second_path).group(1)
                     for args in ({'cursor': cursor, 'source': 'cafe24'},
                                  {'cursor': cursor, 'source': 'coupang', 'ready': '1'},
@@ -3181,11 +3182,24 @@ def main():
                     self.assertEqual(failed.status_code, 503)
                     self.assertIn('ready=1', failed.get_data(as_text=True))
                     self.assertNotIn('private diagnostic', failed.get_data(as_text=True))
+                    with patch.object(channel_inbox, 'saved_orders',
+                                      side_effect=channel_inbox.ChannelInboxUnavailable):
+                        missing_table = self.get(second_path)
+                    self.assertEqual(missing_table.status_code, 503)
+                    self.assertIn('ready=1', missing_table.get_data(as_text=True))
                     with cafe24.database() as conn:
                         after = conn.execute('''SELECT order_id, delivered_at, attempts,
                             next_attempt_at, lease_until FROM ourisul_order_notice
                             WHERE order_id LIKE 'READY-%' ORDER BY order_id''').fetchall()
                     self.assertEqual(before, after)
+                    with cafe24.database() as conn:
+                        conn.execute('''UPDATE ourisul_order_notice SET delivered_at = now()
+                            WHERE order_id LIKE 'READY-%' ''')
+                    empty = self.get(path, query_string={'ready': '1'})
+                    self.assertEqual(empty.status_code, 200)
+                    self.assertIn('현재 재시도 조건에 맞는 저장된 알림 기록이 없습니다',
+                                  empty.get_data(as_text=True))
+                    self.assertIn('재시도 조건을 빼고 다시 보기', empty.get_data(as_text=True))
 
                 def test_channel_notice_detail_reads_one_saved_delivery_record(self):
                     import channel_inbox

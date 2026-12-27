@@ -68,7 +68,8 @@ pattern="[A-Za-z0-9_-]{1,80}" value="{{lookup_id or ''}}" autocomplete="off">
 <td>{% if row.events %}<ol>{% for event in row.events %}<li>{{event.status}} <time datetime="{{event.observed_at}}">{{event.observed_at}}</time></li>{% endfor %}</ol>
 <small>최근 최대 {{history_size}}건 · 새 기록부터</small>{% elif row.ledger_unavailable %}수집 기록 저장소를 확인할 수 없음{% else %}수집 이력 없음{% endif %}</td>
 <td>{{row.ordered_at}}</td><td><time datetime="{{row.created_at}}">{{row.created_at}}</time><br><a href="{{url_for('channel_inbox.notice', source=row.source, order_id=row.order_id)}}" aria-label="{{row.source}} 주문 {{row.order_id}} 알림 기록 보기">알림 기록 보기</a></td></tr>{% endfor %}
-</tbody></table></div>{% elif lookup_id %}<p>일치하는 저장 기록이 없습니다. 이 결과는 채널의 주문 존재 여부를 뜻하지 않습니다.</p>{% elif changed and not pending %}<p>이 조건에 맞는 저장된 상태 변화 주문이 없습니다. 채널의 현재 상태를 뜻하지 않습니다.</p>{% elif changed or pending %}<p>이 조건에 맞는 저장된 주문 기록이 없습니다. 저장된 알림·상태 기록 기준이며 채널의 현재 상태를 뜻하지 않습니다.</p>{% elif list_source %}<p>이 채널에 저장된 주문 기록이 없습니다.</p>{% else %}<p>저장된 채널 주문 기록이 없습니다.</p>{% endif %}
+</tbody></table></div>{% elif lookup_id %}<p>일치하는 저장 기록이 없습니다. 이 결과는 채널의 주문 존재 여부를 뜻하지 않습니다.</p>{% elif ready %}<p>현재 재시도 조건에 맞는 저장된 알림 기록이 없습니다. 다른 저장 주문이나 알림이 없다는 뜻은 아닙니다.</p>{% elif changed and not pending %}<p>이 조건에 맞는 저장된 상태 변화 주문이 없습니다. 채널의 현재 상태를 뜻하지 않습니다.</p>{% elif changed or pending %}<p>이 조건에 맞는 저장된 주문 기록이 없습니다. 저장된 알림·상태 기록 기준이며 채널의 현재 상태를 뜻하지 않습니다.</p>{% elif list_source %}<p>이 채널에 저장된 주문 기록이 없습니다.</p>{% else %}<p>저장된 채널 주문 기록이 없습니다.</p>{% endif %}
+{% if not rows and ready %}<p><a href="{{url_for('channel_inbox.inbox', source=list_source, changed='1' if changed else none, pending='1' if pending else none)}}">재시도 조건을 빼고 다시 보기</a></p>{% endif %}
 {% if next_cursor %}<p><a href="{{url_for('channel_inbox.inbox', cursor=next_cursor, source=list_source, changed='1' if changed else none, pending='1' if pending else none, ready='1' if ready else none)}}">이전 기록 보기 →</a></p>{% endif %}
 {% if cursor_used or lookup_id %}<p><a href="{{url_for('channel_inbox.inbox', source=list_source, changed='1' if changed else none, pending='1' if pending else none, ready='1' if ready else none)}}">처음 기록으로 돌아가기</a></p>{% endif %}
 </main></body></html>'''
@@ -425,11 +426,12 @@ def inbox():
         return '잘못된 페이지 주소입니다. /admin/orders/channels에서 다시 시작하세요.', 400, {
             'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
     except ChannelInboxUnavailable:
-        if changed:
+        if changed or ready:
             return render_template_string(DB_RECOVERY, retry_url=url_for(
                 'channel_inbox.inbox', **({**({'cursor': values[0]} if values else {}),
                                           **({'source': list_source} if list_source else {}),
-                                          'changed': '1', **({'pending': '1'} if pending else {}),
+                                          **({'changed': '1'} if changed else {}),
+                                          **({'pending': '1'} if pending else {}),
                                           **({'ready': '1'} if ready else {})}))), 503, {
                 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
         return '주문 기록을 불러올 수 없습니다.', 503, {
