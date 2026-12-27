@@ -987,6 +987,48 @@ def main():
                 assert parse_qs(urlparse(page.url).query)['pending'] == ['1']
                 assert channel_rows() == pending_before
 
+                # Review worker-eligible saved notices by keyboard. The view
+                # excludes future retries and active leases without sending.
+                with cafe24.database() as conn:
+                    conn.execute('''UPDATE ourisul_order_notice
+                        SET next_attempt_at = now() + interval '1 day'
+                        WHERE source = 'cafe24' AND order_id = 'BROWSER-03' ''')
+                    conn.execute('''UPDATE ourisul_order_notice
+                        SET lease_until = now() + interval '1 day'
+                        WHERE source = 'cafe24' AND order_id = 'BROWSER-05' ''')
+                pending_before = channel_rows()
+                private_ok(page.goto(base + inbox_path))
+                ready_link = page.get_by_role(
+                    'navigation', name='내부 재시도 준비 필터').get_by_role(
+                    'link', name='현재 재시도 대상')
+                ready_link.focus()
+                assert ready_link.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '채널 주문 기록')
+                ready_ids = page.locator('tbody tr td:nth-child(2)').all_inner_texts()
+                assert 'BROWSER-03' not in ready_ids and 'BROWSER-05' not in ready_ids
+                assert 'BROWSER-01' in ready_ids
+                assert '이 화면은 재시도를 실행하지 않습니다' in page.locator('main').inner_text()
+                assert channel_rows() == pending_before
+                empty_ready_path = inbox_path + '?source=coupang&changed=1&ready=1'
+                private_ok(page.goto(base + empty_ready_path))
+                check(page, '채널 주문 기록')
+                assert '현재 재시도 조건에 맞는 저장된 알림 기록이 없습니다' in page.locator('main').inner_text()
+                assert page.get_by_role('link', name='재시도 조건을 빼고 다시 보기').count() == 1
+                with patch.object(channel_inbox, 'saved_orders',
+                                  side_effect=lambda *args, **kwargs: original_saved_orders(
+                                      *args, connect=failing_read, **kwargs)):
+                    failed = page.goto(base + empty_ready_path)
+                assert failed.status == 503
+                check(page, '채널 주문 기록을 불러올 수 없습니다')
+                assert parse_qs(urlparse(page.get_by_role(
+                    'link', name='이 페이지 다시 시도').get_attribute('href')).query) == {
+                    'source': ['coupang'], 'changed': ['1'], 'ready': ['1']}
+                assert channel_rows() == pending_before
+
                 # The per-order notice page remains private and keyboard
                 # reachable on the narrow admin viewport.
                 private_ok(page.goto(base + inbox_path + '?source=cafe24&order_id=BROWSER-01'))
@@ -1312,6 +1354,7 @@ def main():
                                 'receipt-to-mock-sender failure, defer, retry and recorded delivery',
                                 'pre-write and post-commit failure retry with five-ledger idempotency',
                                 'channel inbox keyboard pagination and database recovery',
+                                '320px ready-notice keyboard filter, empty state and recovery',
                                 '320px exact saved channel lookup, missing result and recovery']
     except Exception as exc:
         report['error'] = type(exc).__name__ + ': ' + str(exc)
