@@ -33,10 +33,42 @@ class TasteLibraryTest(unittest.TestCase):
 
     def test_invalid_or_duplicate_filters_rejected(self):
         for query in ({'sense': 'unknown:fruit'}, {'category': 'wine'},
+                      {'sense2': 'unknown:fruit'},
+                      {'sense': 'aroma:fruit', 'sense2': 'aroma:floral'},
+                      {'sense': 'aroma:fruit', 'sense2': 'aroma:fruit'},
                       {'category': '전통주', 'extra': 'x'},
                       [('sense', 'aroma:fruit'), ('sense', 'aroma:fruit')],
+                      [('sense2', 'body:full'), ('sense2', 'body:full')],
                       [('category', '맥주'), ('category', '와인')]):
-            self.assertEqual(self.client.get('/taste-styles', query_string=query).status_code, 400)
+            page = self.client.get('/taste-styles', query_string=query)
+            self.assertEqual(page.status_code, 400)
+            self.assertIn('href="/taste-styles#style-list"', page.get_data(as_text=True))
+
+    def test_two_distinct_senses_intersect_with_category_and_recover_from_empty(self):
+        with patch('app.products_for_page', side_effect=AssertionError('provider access')):
+            for query in ({'sense': 'aroma:fruit', 'sense2': 'body:full'},
+                          {'sense2': 'body:full'},
+                          {'sense': 'aroma:fruit', 'sense2': 'body:full', 'category': '위스키'},
+                          {'sense': 'aroma:fruit', 'sense2': 'bitterness:pronounced',
+                           'category': '위스키'}):
+                page = self.client.get('/taste-styles', query_string=query)
+                html = page.get_data(as_text=True)
+                expected = [style for style in TASTE_STYLES
+                            if (not query.get('category') or style['category'] == query['category'])
+                            and all(style['profile'][next(i for i, (key, _, _) in
+                                                          enumerate(TASTE_QUESTIONS) if key == axis)] == value
+                                    for token in (query.get('sense'), query.get('sense2')) if token
+                                    for axis, value in [token.split(':')])]
+                self.assertEqual(page.status_code, 200)
+                self.assertEqual(html.count('class="taste-style"'), len(expected))
+                for key in ('sense', 'sense2', 'category'):
+                    if query.get(key):
+                        self.assertIn(f'value="{query[key]}" selected', html)
+                for style in expected:
+                    self.assertIn(f'href="/taste-styles/{style["key"]}"', html)
+                if not expected:
+                    self.assertIn('선택한 조건에 맞는 스타일이 없습니다', html)
+                    self.assertIn('href="/taste-styles#style-list">전체 보기</a>', html)
 
     def test_category_and_sense_filters_compose_without_changing_diagnosis(self):
         with patch('app.products_for_page', side_effect=AssertionError('provider access')):

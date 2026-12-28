@@ -153,6 +153,21 @@ def main():
                 assert 0 < page.locator('#style-list article').count() < 28
                 assert all('위스키' in text for text in
                            page.locator('#style-list article .eyebrow').all_inner_texts())
+                # A second, distinct sense can be chosen with the keyboard at 320px.
+                second_sense = page.get_by_label('두 번째 감각 (선택)')
+                second_sense.focus()
+                assert second_sense.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                page.keyboard.press('End')
+                page.keyboard.press('ArrowUp')
+                assert second_sense.input_value() == 'finish:clean'
+                page.get_by_role('button', name='스타일 보기', exact=True).focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                check(page, '스타일 전체 살펴보기')
+                assert page.get_by_label('두 번째 감각 (선택)').input_value() == 'finish:clean'
+                assert page.locator('#style-list article').count() == 1
                 page.get_by_label('살펴볼 감각').select_option('aroma:floral')
                 page.get_by_role('button', name='스타일 보기', exact=True).focus()
                 with page.expect_navigation() as navigation:
@@ -172,6 +187,8 @@ def main():
                 assert page.locator('#style-list article').count() == 28
                 assert page.goto(base + '/taste-styles?category=없는술').status == 400
                 assert page.goto(base + '/taste-styles?category=위스키&category=맥주').status == 400
+                assert page.goto(base + '/taste-styles?sense=aroma:fruit&sense2=aroma:floral').status == 400
+                assert page.get_by_role('link', name='스타일 전체 보기').count() == 1
                 assert page.goto(base + '/taste-styles').status == 200
                 page.get_by_label('첫 번째 스타일').select_option('whisky-bourbon')
                 page.get_by_label('두 번째 스타일').select_option('beer-helles')
