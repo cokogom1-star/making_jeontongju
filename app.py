@@ -9,6 +9,7 @@ import psycopg
 import requests
 from cryptography.fernet import InvalidToken
 from flask import Flask, abort, render_template_string, request, url_for
+from catalog_diagnostics import provider_connection_reason
 
 app = Flask(__name__)
 
@@ -48,6 +49,9 @@ def catalog_failure_reason(error):
         return 'token_error'
     if isinstance(error, KeyError):
         return 'missing_data_or_config'
+    connection_reason = provider_connection_reason(error)
+    if connection_reason:
+        return connection_reason
     if isinstance(error, requests.Timeout):
         return 'provider_timeout'
     if isinstance(error, requests.HTTPError):

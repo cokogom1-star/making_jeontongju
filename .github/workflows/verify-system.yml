@@ -31,6 +31,8 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Verify Slack notice retry boundaries with mock transport
         run: python -m unittest -v test_notice_retry
+      - name: Verify catalog connection diagnostics without provider access
+        run: python -m unittest -v test_catalog_diagnostics
       - name: Verify editorial taste comparison without provider access
         run: python -m unittest -v test_taste_comparison test_taste_style_detail test_taste_library test_taste_sense_guide
       - name: Verify production application with isolated PostgreSQL
