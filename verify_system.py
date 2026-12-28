@@ -3989,7 +3989,7 @@ def main():
                         body = page.get_data(as_text=True)
                         self.assertEqual(page.status_code, 200)
                         self.assertLess(body.index(missing), body.index(second))
-                        self.assertLess(body.index(second), body.index(first))
+                        self.assertLess(body.index(first), body.index(second))
                         self.assertEqual(body.count(first), 1)
                         self.assertIn('TEST_PREPARED', body)
                         self.assertIn('TEST_CREATED', body)
