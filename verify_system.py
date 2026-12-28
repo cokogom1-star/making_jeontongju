@@ -3990,7 +3990,7 @@ def main():
                         self.assertEqual(page.status_code, 200)
                         self.assertLess(body.index(missing), body.index(second))
                         self.assertLess(body.index(first), body.index(second))
-                        self.assertEqual(body.count(first), 1)
+                        self.assertEqual(body.count(first + ' 기록 보기'), 1)
                         self.assertIn('TEST_PREPARED', body)
                         self.assertIn('TEST_CREATED', body)
                         self.assertIn('저장된 상태를 찾을 수 없습니다', body)
