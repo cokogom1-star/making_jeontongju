@@ -1290,11 +1290,41 @@ def main():
                     assert '가상 청주 · 2개' not in outsider_page.locator('main').inner_text()
                     private_ok(outsider_page.goto(base + '/order-rehearsal'))
                     assert outsider_page.get_by_role('heading', name='이 브라우저의 최근 가상 주문').count() == 0
+                    private_ok(outsider_page.goto(base + '/order-rehearsal/recent'))
+                    assert '조회할 최근 가상 주문이 없습니다' in outsider_page.locator('main').inner_text()
+                    assert fictional_id not in outsider_page.locator('main').inner_text()
                     outsider.close()
                     private_ok(page.goto(base + '/order-rehearsal'))
                     check(page, '가상 수량 확인')
                     assert '이 ID의 가상 주문이 기록되었습니다.' in page.locator('main').inner_text()
                     assert '최근 기록한 가상 주문 ID 8개만 이 브라우저에서 계속 조회할 수 있습니다' in page.locator('main').inner_text()
+                    overview = page.get_by_role('link', name='최근 가상 주문 상태 한눈에 보기')
+                    overview.focus()
+                    assert overview.evaluate('(el) => document.activeElement === el')
+                    with page.expect_navigation() as navigation:
+                        page.keyboard.press('Enter')
+                    private_ok(navigation.value)
+                    check(page, '최근 가상 주문 상태')
+                    assert fictional_id in page.locator('main').inner_text()
+                    assert 'TEST_DELIVERED' in page.locator('main').inner_text()
+                    assert page.get_by_role('link', name=f'{fictional_id} 기록 보기').count() == 1
+                    assert saved_rows(customer_database) == customer_final
+                    with patch.object(customer_order, 'recent_order_statuses',
+                                      side_effect=OperationalError('private')):
+                        unavailable = page.goto(base + '/order-rehearsal/recent')
+                    assert unavailable.status == 503
+                    check(page, '최근 가상 주문 상태 조회 오류')
+                    assert 'private' not in page.locator('main').inner_text()
+                    retry = page.get_by_role('link', name='최근 가상 상태 다시 확인')
+                    retry.focus()
+                    assert retry.evaluate('(el) => document.activeElement === el')
+                    with page.expect_navigation() as navigation:
+                        page.keyboard.press('Enter')
+                    private_ok(navigation.value)
+                    check(page, '최근 가상 주문 상태')
+                    assert 'TEST_DELIVERED' in page.locator('main').inner_text()
+                    assert saved_rows(customer_database) == customer_final
+                    private_ok(page.goto(base + '/order-rehearsal'))
                     recent = page.get_by_role('link', name=fictional_id)
                     assert recent.count() == 1
                     assert recent.get_attribute('href') == f'/order-rehearsal/{fictional_id}/receipt'
@@ -1349,7 +1379,7 @@ def main():
                                 'keyboard rehearsal and three transitions',
                                 'customer 320px inline quantity recovery with retained valid choice and no ledger writes',
                                 'customer same-ID mock timeout, defer, retry, delivered and admin transitions',
-                                'customer final receipt, keyboard refresh and recent-ID link, read-only lookup and cross-session denial',
+                                'customer final receipt, keyboard recent-stage overview and recent-ID link, read-only lookup and cross-session denial',
                                 '320px document width on each page', 'lookup and receipt recovery',
                                 'receipt-to-mock-sender failure, defer, retry and recorded delivery',
                                 'pre-write and post-commit failure retry with five-ledger idempotency',

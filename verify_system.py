@@ -3961,6 +3961,58 @@ def main():
                     with patch.dict(os.environ, {**sandbox_env, 'STORE_LIVE': 'true'}):
                         self.assertEqual(self.get('/order-rehearsal').status_code, 404)
 
+                def test_customer_recent_stages_are_bounded_owned_and_read_only(self):
+                    import customer_order
+                    import synthetic_order_history
+                    import test_orders
+                    sandbox_env = {'CUSTOMER_ORDER_REHEARSAL_ENABLED': 'true',
+                                   'CUSTOMER_REHEARSAL_DATABASE_URL': isolated_dsn,
+                                   'DATABASE_URL': make_conninfo(dsn, dbname='ourisul_production_not_connected')}
+                    first, second, missing, outsider = [f'TEST-{n:032x}' for n in range(710, 714)]
+                    connect = lambda: psycopg.connect(isolated_dsn)
+                    with patch.dict(os.environ, sandbox_env):
+                        with patch.object(customer_order, 'sandbox_database', side_effect=AssertionError('DB accessed')):
+                            with self.assertRaises(ValueError):
+                                customer_order.recent_order_statuses([first] * 9)
+                        with patch.object(customer_order, 'sandbox_database', side_effect=AssertionError('DB accessed')):
+                            empty = self.get('/order-rehearsal/recent')
+                        self.assertEqual(empty.status_code, 200)
+                        self.assertIn('조회할 최근 가상 주문이 없습니다', empty.get_data(as_text=True))
+                        for order_id in (first, second, outsider):
+                            test_orders.record_test_order(order_id, connect=connect,
+                                                          scenario={'SYNTHETIC-CHEONGJU': 1})
+                        synthetic_order_history.transition(second, 'TEST_PREPARED', 0,
+                                                           'recent-stage-test', connect=connect)
+                        with self.client.session_transaction() as sess:
+                            sess['customer_order_ids'] = [first, second, missing, first, 'invalid-id']
+                        page = self.get('/order-rehearsal/recent')
+                        body = page.get_data(as_text=True)
+                        self.assertEqual(page.status_code, 200)
+                        self.assertLess(body.index(missing), body.index(second))
+                        self.assertLess(body.index(first), body.index(second))
+                        self.assertEqual(body.count(first + ' 기록 보기'), 1)
+                        self.assertIn('TEST_PREPARED', body)
+                        self.assertIn('TEST_CREATED', body)
+                        self.assertIn('저장된 상태를 찾을 수 없습니다', body)
+                        self.assertNotIn(outsider, body)
+                        self.assertNotIn('invalid-id', body)
+                        self.assertEqual(page.headers['Cache-Control'], 'no-store')
+                        with patch.object(customer_order, 'recent_order_statuses',
+                                          side_effect=psycopg.OperationalError('private')):
+                            failed = self.get('/order-rehearsal/recent')
+                        self.assertEqual(failed.status_code, 503)
+                        self.assertIn('href="/order-rehearsal/recent"', failed.get_data(as_text=True))
+                        self.assertNotIn('private', failed.get_data(as_text=True))
+                        self.assertEqual(self.get('/order-rehearsal/' + outsider + '/receipt').status_code, 404)
+                        with psycopg.connect(isolated_dsn) as conn:
+                            self.assertEqual(conn.execute('SELECT count(*) FROM ourisul_test_order_state '
+                                                          'WHERE order_id = ANY(%s)',
+                                                          ([first, second, outsider],)).fetchone()[0], 3)
+                        other = app.test_client().get('/order-rehearsal/recent', base_url='https://localhost')
+                        self.assertNotIn(first, other.get_data(as_text=True))
+                        self.assertNotIn(second, other.get_data(as_text=True))
+                    self.assertEqual(self.get('/order-rehearsal/recent').status_code, 404)
+
                 def test_customer_confirmed_id_retention_is_disclosed_before_eviction(self):
                     import customer_order
                     sandbox_env = {'CUSTOMER_ORDER_REHEARSAL_ENABLED': 'true',

@@ -111,6 +111,20 @@ PAGE = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <li>{{event.to_status}}<small>버전 {{event.version}} · 기록 시각: <time datetime="{{event.recorded_at.isoformat()}}">{{event.recorded_at.strftime('%Y-%m-%d %H:%M:%S')}} KST (한국 표준시)</time></small><p>{{event.guidance}}</p></li>
 {% endfor %}</ol>
 <p>이 상태는 관리자 시뮬레이션 기록이며 실제 발송 또는 수령을 의미하지 않습니다.</p>
+{% elif stage == 'recent' %}
+<p>이 브라우저에서 최근 기록한 가상 주문 ID 최대 8개의 저장된 상태입니다. 실제 주문이나 배송 상태가 아닙니다.</p>
+{% if recent_orders %}<ul>{% for row in recent_orders %}<li>
+<a href="{{url_for('customer_order.receipt', order_id=row.id)}}">{{row.id}} 기록 보기</a> ·
+{% if row.status %}<strong>{{row.status}}</strong> — {{row.guidance}}
+{% else %}저장된 상태를 찾을 수 없습니다. 기록 화면에서 다시 확인해 주세요.{% endif %}
+</li>{% endfor %}</ul>
+<p>상태는 이 화면을 열 때 읽었습니다. 변경되었을 수 있으니 <a href="{{url_for('customer_order.recent')}}">최신 가상 상태 다시 확인</a>해 주세요.</p>
+{% else %}<p>이 브라우저에서 조회할 최근 가상 주문이 없습니다. 새 연습을 기록하면 여기에서 상태를 볼 수 있습니다.</p>{% endif %}
+<p><a href="{{url_for('customer_order.start')}}">가상 주문 연습으로 돌아가기</a></p>
+{% elif stage == 'recent_error' %}
+<p role="alert">{{guidance}}</p>
+<p><a href="{{url_for('customer_order.recent')}}">최근 가상 상태 다시 확인</a></p>
+<p><a href="{{url_for('customer_order.start')}}">가상 주문 연습으로 돌아가기</a></p>
 {% else %}
 <p>{{guidance}}</p>{% if order_id %}<p>가상 기록 ID: <strong>{{order_id}}</strong></p>
 <p><a href="{{url_for('customer_order.receipt', order_id=order_id)}}">이 ID의 기록 다시 확인</a></p>{% endif %}
@@ -127,8 +141,10 @@ PAGE = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 {% if stage in ('choose', 'review') and recent_ids %}<section aria-labelledby="recent-orders-heading">
 <h2 id="recent-orders-heading">이 브라우저의 최근 가상 주문</h2>
 <p>이 브라우저에서 최근 기록한 ID 8개만 표시하며 조회할 수 있습니다. 각 링크에서 최신 가상 상태를 확인할 수 있습니다.</p>
+<p><a href="{{url_for('customer_order.recent')}}">최근 가상 주문 상태 한눈에 보기</a></p>
 <ul>{% for order_id in recent_ids %}<li><a href="{{url_for('customer_order.receipt', order_id=order_id)}}">{{order_id}}</a></li>{% endfor %}</ul>
 </section>{% endif %}
+{% if stage == 'receipt' %}<p><a href="{{url_for('customer_order.recent')}}">최근 가상 주문 상태 한눈에 보기</a></p>{% endif %}
 {% if fresh_csrf %}<form method="post" action="{{url_for('customer_order.new')}}">
 <input type="hidden" name="csrf" value="{{fresh_csrf}}">
 <p>새 연습을 시작하면 현재 선택한 가상 수량과 ID가 바뀝니다. 최근 기록한 가상 주문 ID 8개만 이 브라우저에서 계속 조회할 수 있습니다.</p>
@@ -228,6 +244,19 @@ def recent_order_ids():
     return recent
 
 
+def recent_order_statuses(order_ids, connect=sandbox_database):
+    """Read at most eight session-owned fictional stages in one read-only query."""
+    if len(order_ids) > MAX_RECENT_DISPLAY or any(not ID.fullmatch(order_id) for order_id in order_ids):
+        raise ValueError('Invalid recent order IDs')
+    if not order_ids:
+        return {}
+    with connect() as conn:
+        conn.execute('SET TRANSACTION READ ONLY')
+        rows = conn.execute('''SELECT order_id, status FROM ourisul_test_order_state
+            WHERE order_id = ANY(%s) LIMIT 8''', (order_ids,)).fetchall()
+    return dict(rows)
+
+
 def retention_at_capacity(draft):
     owned = session.get('customer_order_ids', [])
     if not draft or not isinstance(owned, list):
@@ -253,6 +282,20 @@ def start():
     return show('가상 주문 연습', 'choose', draft=draft, recent_ids=recent_order_ids(),
                 quantities={'SYNTHETIC-CHEONGJU': '1', 'SYNTHETIC-TAKJU': '0'},
                 quantity_error=None)
+
+
+@bp.get('/order-rehearsal/recent')
+def recent():
+    order_ids = recent_order_ids()
+    try:
+        statuses = recent_order_statuses(order_ids)
+    except (psycopg.Error, ValueError):
+        return show('최근 가상 주문 상태 조회 오류', 'recent_error', 503,
+                    guidance='지금 최근 가상 상태를 읽을 수 없습니다. 잠시 후 다시 확인해 주세요.')
+    rows = [{'id': order_id, 'status': statuses.get(order_id),
+             'guidance': STATUS_GUIDANCE.get(statuses.get(order_id), '가상 상태 기록을 확인해 주세요.')}
+            for order_id in order_ids]
+    return show('최근 가상 주문 상태', 'recent', recent_orders=rows)
 
 
 @bp.post('/order-rehearsal/new')
