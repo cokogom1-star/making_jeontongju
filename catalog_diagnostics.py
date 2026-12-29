@@ -4,7 +4,8 @@ import socket
 import ssl
 
 import requests
-from urllib3.exceptions import ConnectTimeoutError, NameResolutionError, SSLError as Urllib3SSLError
+from urllib3.exceptions import (ConnectTimeoutError, NameResolutionError,
+                                NewConnectionError, SSLError as Urllib3SSLError)
 
 
 def provider_connection_reason(error):
@@ -34,7 +35,10 @@ def provider_connection_reason(error):
             return 'provider_dns_error'
         if isinstance(current, (ssl.SSLError, Urllib3SSLError)):
             return 'provider_tls_error'
-        if isinstance(current, (ConnectTimeoutError, TimeoutError)):
+        # NewConnectionError also inherits ConnectTimeoutError in urllib3,
+        # including for refused connections that did not time out.
+        if isinstance(current, TimeoutError) or (isinstance(current, ConnectTimeoutError)
+                                                 and not isinstance(current, NewConnectionError)):
             return 'provider_connect_timeout'
         for nested in (getattr(current, '__cause__', None),
                        getattr(current, '__context__', None),

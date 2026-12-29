@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import requests
-from urllib3.exceptions import MaxRetryError, NameResolutionError
+from urllib3.exceptions import MaxRetryError, NameResolutionError, NewConnectionError
 
 from app import app, catalog_failure_reason, products_for_page
 
@@ -22,6 +22,7 @@ class CatalogConnectionDiagnosticsTests(unittest.TestCase):
             (requests.ConnectTimeout(private), 'provider_connect_timeout'),
             (requests.ConnectionError(TimeoutError(private)), 'provider_connect_timeout'),
             (requests.ReadTimeout(private), 'provider_timeout'),
+            (requests.ConnectionError(NewConnectionError(None, private)), 'provider_connection_error'),
             (requests.ConnectionError(private), 'provider_connection_error'),
         )
         for failure, expected in cases:
