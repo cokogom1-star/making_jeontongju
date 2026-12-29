@@ -1,6 +1,9 @@
 """Focused, provider-free checks for the editorial sense browser."""
 
 import unittest
+from html import unescape
+import re
+from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
 from app import TASTE_QUESTIONS, TASTE_STYLES, app
@@ -16,7 +19,7 @@ class TasteLibraryTest(unittest.TestCase):
             html = page.get_data(as_text=True)
             self.assertEqual(page.status_code, 200)
             self.assertEqual(html.count('class="taste-style"'), len(TASTE_STYLES))
-            self.assertIn('href="/taste-styles/whisky-bourbon"', html)
+            self.assertIn('href="/taste-styles/whisky-bourbon?sense=&amp;sense2=&amp;category="', html)
             self.assertIn('value="" selected', html)
             self.assertNotIn('상품 상세', html)
             self.assertIn('href="/taste-styles"', self.client.get('/taste-explorer').get_data(as_text=True))
@@ -29,7 +32,7 @@ class TasteLibraryTest(unittest.TestCase):
                     self.assertEqual(filtered.status_code, 200, token)
                     self.assertEqual(rendered.count('class="taste-style"'), len(expected), token)
                     for style in expected:
-                        self.assertIn(f'href="/taste-styles/{style["key"]}"', rendered, token)
+                        self.assertIn(f'href="/taste-styles/{style["key"]}?sense=', rendered, token)
 
     def test_invalid_or_duplicate_filters_rejected(self):
         for query in ({'sense': 'unknown:fruit'}, {'category': 'wine'},
@@ -43,6 +46,52 @@ class TasteLibraryTest(unittest.TestCase):
             page = self.client.get('/taste-styles', query_string=query)
             self.assertEqual(page.status_code, 400)
             self.assertIn('href="/taste-styles#style-list"', page.get_data(as_text=True))
+
+    def test_filtered_style_detail_returns_to_same_validated_list(self):
+        queries = (
+            {'sense': 'aroma:fruit', 'sense2': 'body:full', 'category': '위스키'},
+            {'sense': '', 'sense2': 'finish:clean', 'category': '맥주'},
+            {'sense': '', 'sense2': '', 'category': ''},
+        )
+        with patch('app.products_for_page', side_effect=AssertionError('provider access')):
+            for query in queries:
+                listing = self.client.get('/taste-styles', query_string=query)
+                self.assertEqual(listing.status_code, 200)
+                link = re.search(r'href="([^"]*?/taste-styles/[a-z-]+\?[^"]+)"',
+                                 listing.get_data(as_text=True))
+                self.assertIsNotNone(link)
+                detail_url = unescape(link.group(1))
+                self.assertEqual(parse_qs(urlsplit(detail_url).query, keep_blank_values=True),
+                                 {key: [value] for key, value in query.items()})
+                detail = self.client.get(detail_url)
+                self.assertEqual(detail.status_code, 200)
+                return_link = re.search(r'href="([^"]+)"[^>]*>스타일 목록으로 돌아가기',
+                                        detail.get_data(as_text=True))
+                self.assertIsNotNone(return_link)
+                return_url = unescape(return_link.group(1))
+                self.assertEqual(urlsplit(return_url).path, '/taste-styles')
+                self.assertEqual(urlsplit(return_url).fragment, 'style-list')
+                self.assertEqual(parse_qs(urlsplit(return_url).query, keep_blank_values=True),
+                                 {key: [value] for key, value in query.items()})
+                self.assertEqual(self.client.get(return_url).status_code, 200)
+
+    def test_detail_rejects_tampered_filter_context_with_recovery(self):
+        valid = [('sense', 'aroma:fruit'), ('sense2', 'body:full'), ('category', '위스키')]
+        invalid = (
+            valid + [('next', 'https://example.com/')],
+            valid + [('sense', 'aroma:fruit')],
+            [('sense', 'aroma:fruit'), ('sense2', 'aroma:floral'), ('category', '위스키')],
+            [('sense', 'not-a-sense'), ('sense2', ''), ('category', '')],
+            [('sense', 'aroma:fruit'), ('category', '위스키')],
+            [('sense', 'aroma:fruit'), ('sense2', ''), ('category', 'unknown')],
+            valid + [(TASTE_QUESTIONS[0][0], 'fruit')],
+        )
+        for query in invalid:
+            page = self.client.get('/taste-styles/whisky-bourbon', query_string=query)
+            self.assertEqual(page.status_code, 400)
+            self.assertEqual(page.headers['Cache-Control'], 'no-store')
+            self.assertIn('href="/taste-styles#style-list"', page.get_data(as_text=True))
+            self.assertNotIn('https://example.com/', page.get_data(as_text=True))
 
     def test_two_distinct_senses_intersect_with_category_and_recover_from_empty(self):
         with patch('app.products_for_page', side_effect=AssertionError('provider access')):
@@ -65,7 +114,7 @@ class TasteLibraryTest(unittest.TestCase):
                     if query.get(key):
                         self.assertIn(f'value="{query[key]}" selected', html)
                 for style in expected:
-                    self.assertIn(f'href="/taste-styles/{style["key"]}"', html)
+                    self.assertIn(f'href="/taste-styles/{style["key"]}?sense=', html)
                 if not expected:
                     self.assertIn('선택한 조건에 맞는 스타일이 없습니다', html)
                     self.assertIn('href="/taste-styles#style-list">전체 보기</a>', html)
@@ -90,7 +139,7 @@ class TasteLibraryTest(unittest.TestCase):
                     self.assertEqual(html.count('class="taste-style"'), len(expected))
                     self.assertIn(f'value="{category}" selected', html)
                     for style in expected:
-                        self.assertIn(f'href="/taste-styles/{style["key"]}"', html)
+                        self.assertIn(f'href="/taste-styles/{style["key"]}?sense=', html)
                     if not expected:
                         self.assertIn('선택한 조건에 맞는 스타일이 없습니다', html)
             explorer = self.client.get('/taste-explorer').get_data(as_text=True)

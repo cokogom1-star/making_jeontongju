@@ -168,6 +168,29 @@ def main():
                 check(page, '스타일 전체 살펴보기')
                 assert page.get_by_label('두 번째 감각 (선택)').input_value() == 'finish:clean'
                 assert page.locator('#style-list article').count() == 1
+                filtered_url = page.url
+                style_link = page.locator('#style-list article h3 a').first
+                style_link.focus()
+                assert style_link.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                assert page.get_by_role('link', name='스타일 목록으로 돌아가기').count() == 1
+                assert page.locator('body').evaluate('(body) => body.scrollWidth <= innerWidth')
+                return_link = page.get_by_role('link', name='스타일 목록으로 돌아가기')
+                return_link.focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                assert page.url == filtered_url
+                assert page.get_by_label('살펴볼 감각').input_value() == 'aroma:fruit'
+                assert page.get_by_label('두 번째 감각 (선택)').input_value() == 'finish:clean'
+                assert page.get_by_label('술 종류 (선택)').input_value() == '위스키'
+                assert page.locator('#style-list article').count() == 1
+                assert page.goto(base + '/taste-styles/whisky-bourbon?sense=aroma:fruit&sense2=aroma:floral&category=위스키').status == 400
+                assert page.get_by_role('link', name='스타일 전체 보기').count() == 1
+                assert page.goto(filtered_url).status == 200
                 page.get_by_label('살펴볼 감각').select_option('aroma:floral')
                 page.get_by_role('button', name='스타일 보기', exact=True).focus()
                 with page.expect_navigation() as navigation:
