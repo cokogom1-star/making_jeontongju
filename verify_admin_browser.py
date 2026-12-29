@@ -183,7 +183,12 @@ def main():
                 with page.expect_navigation() as navigation:
                     page.keyboard.press('Enter')
                 assert navigation.value.status == 200
-                assert page.url == filtered_url
+                returned = urlparse(page.url)
+                filtered = urlparse(filtered_url)
+                assert returned.path == filtered.path == '/taste-styles'
+                assert returned.fragment == filtered.fragment == 'style-list'
+                assert parse_qs(returned.query, keep_blank_values=True) == parse_qs(
+                    filtered.query, keep_blank_values=True)
                 assert page.get_by_label('살펴볼 감각').input_value() == 'aroma:fruit'
                 assert page.get_by_label('두 번째 감각 (선택)').input_value() == 'finish:clean'
                 assert page.get_by_label('술 종류 (선택)').input_value() == '위스키'
