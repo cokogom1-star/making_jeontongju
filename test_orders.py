@@ -8,7 +8,9 @@ enabled test sender can deliver these notices to the test webhook.
 import os
 import re
 import secrets
+from datetime import timedelta, timezone
 
+import psycopg
 from flask import Blueprint, abort, jsonify, redirect, render_template_string, request, session, url_for
 from psycopg import OperationalError
 from psycopg.errors import UndefinedTable
@@ -20,6 +22,8 @@ import synthetic_order_history as fulfillment
 
 bp = Blueprint('test_orders', __name__)
 SOURCE = 'synthetic'
+RECENT_LIMIT = 20
+KST = timezone(timedelta(hours=9))
 
 TRACKING_STYLE = '''<style>
 *{box-sizing:border-box}body{max-width:720px;margin:0 auto;padding:24px 18px;
@@ -54,6 +58,7 @@ TRACKING_FORM = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <input id="order_id" name="order_id" required autocomplete="off" aria-describedby="order-id-help"
 pattern="TEST-[0-9a-f]{32}" placeholder="TEST-…">
 <button type="submit">상태 조회</button></form>
+<p><a href="{{url_for('test_orders.recent_test_orders')}}">최근 합성 주문 20건 보기</a></p>
 <form method="post" action="{{url_for('test_orders.create_test_order', view='html')}}">
 <input type="hidden" name="csrf" value="{{csrf}}">
 <input type="hidden" name="order_id" value="{{order_id}}">
@@ -105,6 +110,29 @@ delivered도 대기열의 전송 기록일 뿐 실제 Slack 수신을 보장하�
 <button type="submit">{{next_label}}</button></form>{% else %}
 <p>합성 배송 시연이 완료되었습니다.</p>{% endif %}
 <p><a href="{{url_for('test_orders.create_test_order', view='html')}}">다른 합성 주문 조회</a></p>
+<p><a href="{{url_for('test_orders.recent_test_orders')}}">최근 합성 주문 보기</a></p>
+</main></body></html>''')
+
+RECENT_ORDERS = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>최근 합성 주문 | 우리술</title>'''
+    + TRACKING_STYLE + '''</head><body><main><h1>최근 합성 주문</h1>
+<p>관리자 전용 미운영 시연입니다. 실제 주문·배송 정보가 아닙니다. 가장 최근에 기록된 합성 주문 최대 20건을 이 화면을 열 때 조회합니다.</p>
+{% if rows %}<ol>{% for row in rows %}<li>
+<a href="{{url_for('test_orders.test_order_history', order_id=row.order_id, view='html')}}">{{row.order_id}} 기록 보기</a>
+<small>현재 가상 상태: {{row.status}} · 기록 시각: <time datetime="{{row.created_at.isoformat()}}">{{row.created_at.strftime('%Y-%m-%d %H:%M:%S')}} KST</time></small>
+</li>{% endfor %}</ol>{% else %}<p>표시할 합성 주문이 없습니다. 관리자 조회 화면에서 새 가상 주문을 기록하거나 나중에 다시 확인하세요.</p>{% endif %}
+<p><a href="{{url_for('test_orders.recent_test_orders')}}">최근 목록 다시 확인</a></p>
+<p><a href="{{url_for('test_orders.create_test_order', view='html')}}">합성 주문 ID 조회로 돌아가기</a></p>
+</main></body></html>''')
+
+RECENT_ORDERS_ERROR = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>합성 주문 목록을 확인해 주세요 | 우리술</title>'''
+    + TRACKING_STYLE + '''</head><body><main><h1>합성 주문 목록을 확인해 주세요</h1>
+<p role="alert">현재 저장된 합성 주문 목록을 읽을 수 없습니다. 잠시 후 다시 확인해 주세요.</p>
+<p><a href="{{url_for('test_orders.recent_test_orders')}}">최근 목록 다시 확인</a></p>
+<p><a href="{{url_for('test_orders.create_test_order', view='html')}}">합성 주문 ID 조회로 돌아가기</a></p>
 </main></body></html>''')
 
 TRACKING_CONFLICT = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
@@ -437,6 +465,27 @@ def order_snapshot(order_id, connect=database):
         raise ValueError('Synthetic order tables are not initialized') from exc
 
 
+def recent_synthetic_orders(connect=database):
+    """Read a bounded list backed by test-order, state, and synthetic notice rows."""
+    try:
+        with connect() as conn:
+            conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+            rows = conn.execute('''SELECT t.order_id, s.status, t.created_at
+                FROM ourisul_test_orders AS t
+                JOIN ourisul_test_order_state AS s ON s.order_id = t.order_id
+                JOIN ourisul_order_notice AS n
+                  ON n.source = %s AND n.order_id = t.order_id
+                WHERE t.order_id ~ '^TEST-[0-9a-f]{32}$'
+                ORDER BY t.created_at DESC, t.order_id DESC LIMIT %s''',
+                (SOURCE, RECENT_LIMIT)).fetchall()
+            return [{'order_id': order_id, 'status': status,
+                     'created_at': created_at.astimezone(KST)}
+                    for order_id, status, created_at in rows]
+    except UndefinedTable:
+        # A fresh sandbox has no synthetic tables until its first rehearsal.
+        return []
+
+
 @bp.after_request
 def private_headers(response):
     response.headers['Cache-Control'] = 'no-store'
@@ -600,6 +649,17 @@ def lookup_test_order():
         return render_template_string(TRACKING_NOT_FOUND), 404
     return redirect(url_for('test_orders.test_order_history', order_id=order_id,
                             view='html'), code=303)
+
+
+@bp.get('/admin/orders/test/recent')
+@protected
+def recent_test_orders():
+    """Find recent synthetic rehearsals without an exact ID or any writes."""
+    try:
+        rows = recent_synthetic_orders()
+    except psycopg.Error:
+        return render_template_string(RECENT_ORDERS_ERROR), 503
+    return render_template_string(RECENT_ORDERS, rows=rows)
 
 
 @bp.route('/admin/orders/test/<order_id>/history', methods=['GET', 'POST'])
