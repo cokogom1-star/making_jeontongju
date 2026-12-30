@@ -1534,6 +1534,65 @@ def main():
                     inspect(self.get(f'/admin/orders/test/{order_id}/history?view=html'))
                     quantity_help(inspect(self.get('/admin/orders/test/rehearsal')))
 
+                def test_recent_synthetic_orders_are_bounded_authorized_and_read_only(self):
+                    path = '/admin/orders/test/recent'
+                    self.assertEqual(self.client.get(path).status_code, 401)
+                    with patch.dict(os.environ, {'SYNTHETIC_ORDER_TEST_ENABLED': 'false'}):
+                        self.assertEqual(self.get(path).status_code, 404)
+                    empty = self.get(path)
+                    self.assertEqual(empty.status_code, 200)
+                    self.assertIn('표시할 합성 주문이 없습니다', empty.get_data(as_text=True))
+                    ids = ['TEST-' + f'{index:032x}' for index in range(1, 23)]
+                    for index, order_id in enumerate(ids):
+                        self.assertTrue(test_orders.record_test_order(order_id))
+                        with cafe24.database() as conn:
+                            conn.execute('''UPDATE ourisul_test_orders SET created_at =
+                                TIMESTAMPTZ '2026-01-01 00:00:00+00' + (%s * interval '1 minute')
+                                WHERE order_id = %s''', (index, order_id))
+                    fulfillment.transition(ids[-1], 'TEST_PREPARED', 0, 'recent-list-step')
+                    excluded = ids[-2]
+                    with cafe24.database() as conn:
+                        conn.execute('DELETE FROM ourisul_order_notice WHERE source = %s AND order_id = %s',
+                                     ('synthetic', excluded))
+                        conn.execute('''INSERT INTO ourisul_order_notice
+                            (source, order_id, status, ordered_at, item_count)
+                            VALUES ('cafe24', %s, 'TEST_CREATED', '2026-01-01', 0)''', (excluded,))
+                    tables = ('ourisul_test_orders', 'ourisul_test_order_state',
+                              'ourisul_test_order_event', 'ourisul_order_notice')
+                    with cafe24.database() as conn:
+                        before = {table: conn.execute('SELECT * FROM ' + table + ' ORDER BY 1, 2').fetchall()
+                                  for table in tables}
+                    rows = test_orders.recent_synthetic_orders()
+                    self.assertEqual(len(rows), 20)
+                    self.assertEqual(rows[0]['order_id'], ids[-1])
+                    self.assertEqual(rows[0]['status'], 'TEST_PREPARED')
+                    self.assertNotIn(excluded, [row['order_id'] for row in rows])
+                    self.assertNotIn(ids[0], [row['order_id'] for row in rows])
+                    page = self.get(path)
+                    html = page.get_data(as_text=True)
+                    self.assertEqual(page.status_code, 200)
+                    self.assertEqual(page.headers['Cache-Control'], 'no-store')
+                    self.assertEqual(page.headers['Referrer-Policy'], 'no-referrer')
+                    self.assertIn('name="viewport"', html)
+                    self.assertIn('noindex,nofollow', html)
+                    self.assertEqual(html.count('기록 보기</a>'), 20)
+                    self.assertIn(f'/admin/orders/test/{ids[-1]}/history?view=html', html)
+                    self.assertNotIn(excluded, html)
+                    self.assertIn('TEST_PREPARED', html)
+                    self.assertIn('+09:00', html)
+                    self.assertIn('최근 합성 주문 20건 보기',
+                                  self.get('/admin/orders/test?view=html').get_data(as_text=True))
+                    with cafe24.database() as conn:
+                        after = {table: conn.execute('SELECT * FROM ' + table + ' ORDER BY 1, 2').fetchall()
+                                 for table in tables}
+                    self.assertEqual(after, before)
+                    with patch.object(test_orders, 'recent_synthetic_orders',
+                                      side_effect=psycopg.OperationalError('private DB detail')):
+                        failure = self.get(path)
+                    self.assertEqual(failure.status_code, 503)
+                    self.assertNotIn('private DB detail', failure.get_data(as_text=True))
+                    self.assertIn('href="/admin/orders/test/recent"', failure.get_data(as_text=True))
+
                 def test_synthetic_tracking_html_admin_flow_is_read_only(self):
                     form_path = '/admin/orders/test?view=html'
                     self.assertEqual(self.client.get(form_path).status_code, 401)
