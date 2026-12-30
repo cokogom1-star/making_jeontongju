@@ -1,0 +1,11 @@
+# Recent admin synthetic orders — December 30
+
+An authorized admin can open `/admin/orders/test/recent` from the synthetic-order lookup or a history page and find up to 20 most recently recorded rehearsal orders without knowing an ID. Each row shows the current saved simulated status, creation time in KST, and a link to the existing exact-order history. An empty database has a helpful empty state; a database read failure returns a private 503 page with retry and lookup links. The list has a mobile viewport, visible keyboard focus, and noindex/no-store headers.
+
+The query is read-only, bounded and requires matching rows in `ourisul_test_orders`, `ourisul_test_order_state`, and an `ourisul_order_notice` row with `source = 'synthetic'`. A TEST-shaped ID alone cannot qualify a row. The existing admin authentication and `SYNTHETIC_ORDER_TEST_ENABLED` gate apply. This adds no status transition, message send, provider request, purchase, payment, carrier operation, or public activation.
+
+Implementation files: `test_orders.py`, the isolated-PostgreSQL checks in `verify_system.py`, and the 320px Chromium admin section in `verify_admin_browser.py`. Acceptance: authorization/gate, bounded sort and source isolation, current status, empty and 503 recovery, read-only database snapshot, keyboard navigation and no horizontal overflow. Local Python compilation and `git diff --check` passed. Focused taste regression tests passed with the existing QA virtual environment. Local PostgreSQL and Playwright were unavailable; current-head CI and independent QA are required before merge.
+
+Base: main `bf5e68ce57eef97cf215a0dd1bf70bb0fb65fe6e` (#88). Policy: #68. This is an internal discovery action for the existing fictional order rehearsal; it is not evidence of real order or Slack receipt readiness.
+
+Official public reference: https://help.shopify.com/en/manual/fulfillment/managing-orders/viewing-orders/searching-orders — Shopify documents finding an order in an admin list and opening its details. Ourisul applies only that list-to-detail navigation pattern to an authorized, fixed-size synthetic rehearsal list, without copying its layout, text, customer data, filters, or commerce actions.
