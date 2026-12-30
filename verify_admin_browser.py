@@ -341,6 +341,27 @@ def main():
                 check(page, '나의 술 취향 살펴보기')
                 assert page.locator('#taste-compare-title').count() == 1
                 assert page.locator('#taste-compare-result-title').count() == 0
+                result_url = page.url
+                note_link = page.get_by_role('link', name='내 취향 기록 텍스트로 저장하기')
+                assert urlparse(note_link.get_attribute('href')).path == '/taste-explorer/note.txt'
+                note_link.focus()
+                assert note_link.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_download() as saved_note:
+                    page.keyboard.press('Enter')
+                download = saved_note.value
+                assert download.suggested_filename == 'ourisul-taste-note.txt'
+                note_text = Path(download.path()).read_text(encoding='utf-8')
+                assert '나의 취향 코드:' in note_text
+                assert '- 향: 과일' in note_text and '- 마무리: 천천히 남음' in note_text
+                assert '측정된 적합도를 뜻하지 않습니다.' in note_text
+                assert page.url == result_url
+                bad_note = page.goto(base + '/taste-explorer/note.txt?aroma=fruit')
+                assert bad_note.status == 400
+                check(page, '선택을 확인해 주세요')
+                assert page.get_by_role('link', name='취향 탐색 다시 시작하기').count() == 1
+                assert page.goto(result_url).status == 200
+                check(page, '나의 술 취향 살펴보기')
                 assert page.locator('.taste-refine select').count() == 7
                 assert page.locator('#refine-aroma').input_value() == 'fruit'
                 assert page.locator('#refine-finish').input_value() == 'long'
