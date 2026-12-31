@@ -1568,6 +1568,17 @@ def main():
                     self.assertEqual(rows[0]['status'], 'TEST_PREPARED')
                     self.assertNotIn(excluded, [row['order_id'] for row in rows])
                     self.assertNotIn(ids[0], [row['order_id'] for row in rows])
+                    created_rows = test_orders.recent_synthetic_orders('TEST_CREATED')
+                    self.assertEqual(len(created_rows), 20)
+                    self.assertEqual(created_rows[0]['order_id'], ids[-3])
+                    self.assertEqual(created_rows[-1]['order_id'], ids[0])
+                    self.assertEqual([row['status'] for row in created_rows],
+                                     ['TEST_CREATED'] * 20)
+                    self.assertEqual([row['order_id'] for row in
+                                      test_orders.recent_synthetic_orders('TEST_PREPARED')],
+                                     [ids[-1]])
+                    with self.assertRaises(ValueError):
+                        test_orders.recent_synthetic_orders('TEST_CREATED\' OR true --')
                     page = self.get(path)
                     html = page.get_data(as_text=True)
                     self.assertEqual(page.status_code, 200)
@@ -1580,6 +1591,28 @@ def main():
                     self.assertNotIn(excluded, html)
                     self.assertIn('TEST_PREPARED', html)
                     self.assertIn('+09:00', html)
+                    self.assertIn('<label for="recent-status">현재 가상 상태</label>', html)
+                    self.assertIn('<select id="recent-status" name="status">', html)
+                    filtered = self.get(path + '?status=TEST_CREATED')
+                    filtered_html = filtered.get_data(as_text=True)
+                    self.assertEqual(filtered.status_code, 200)
+                    self.assertEqual(filtered_html.count('기록 보기</a>'), 20)
+                    self.assertNotIn(ids[-1], filtered_html)
+                    self.assertIn(ids[0], filtered_html)
+                    self.assertIn('value="TEST_CREATED" selected', filtered_html)
+                    self.assertIn('href="/admin/orders/test/recent?status=TEST_CREATED"',
+                                  filtered_html)
+                    prepared = self.get(path + '?status=TEST_PREPARED')
+                    self.assertEqual(prepared.get_data(as_text=True).count('기록 보기</a>'), 1)
+                    self.assertIn(ids[-1], prepared.get_data(as_text=True))
+                    empty_filter = self.get(path + '?status=TEST_DELIVERED')
+                    self.assertIn('선택한 상태의 합성 주문이 없습니다',
+                                  empty_filter.get_data(as_text=True))
+                    for invalid in ('?status=UNKNOWN', '?status=TEST_CREATED&status=TEST_PREPARED'):
+                        bad = self.get(path + invalid)
+                        self.assertEqual(bad.status_code, 400)
+                        self.assertIn('선택한 가상 상태를 사용할 수 없습니다',
+                                      bad.get_data(as_text=True))
                     self.assertIn('최근 합성 주문 20건 보기',
                                   self.get('/admin/orders/test?view=html').get_data(as_text=True))
                     with cafe24.database() as conn:
@@ -1592,6 +1625,13 @@ def main():
                     self.assertEqual(failure.status_code, 503)
                     self.assertNotIn('private DB detail', failure.get_data(as_text=True))
                     self.assertIn('href="/admin/orders/test/recent"', failure.get_data(as_text=True))
+                    with patch.object(test_orders, 'recent_synthetic_orders',
+                                      side_effect=psycopg.OperationalError('private DB detail')):
+                        filtered_failure = self.get(path + '?status=TEST_PREPARED')
+                    self.assertEqual(filtered_failure.status_code, 503)
+                    self.assertIn('href="/admin/orders/test/recent?status=TEST_PREPARED"',
+                                  filtered_failure.get_data(as_text=True))
+                    self.assertNotIn('private DB detail', filtered_failure.get_data(as_text=True))
 
                 def test_synthetic_tracking_html_admin_flow_is_read_only(self):
                     form_path = '/admin/orders/test?view=html'
