@@ -453,6 +453,10 @@ def main():
                 assert '셰리 캐스크 위스키와 달콤한 막걸리 비교' in page.locator(
                     '#taste-compare-result-title').inner_text()
 
+                recent_url = base + '/admin/orders/test/recent'
+                private_ok(page.goto(recent_url))
+                check(page, '최근 합성 주문')
+                assert '표시할 합성 주문이 없습니다' in page.locator('main').inner_text()
                 result = page.goto(base + '/admin/orders/test/rehearsal')
                 private_ok(result)
                 check(page, '가상 주문 연습')
@@ -499,6 +503,26 @@ def main():
                     assert conn.execute('SELECT source, status, delivered_at, attempts '
                                         'FROM ourisul_order_notice WHERE order_id = %s',
                                         (order_id,)).fetchall() == [('synthetic', 'TEST_CREATED', None, 0)]
+                before_recent = saved_rows(cafe24.database)
+                private_ok(page.goto(base + '/admin/orders/test?view=html'))
+                recent_link = page.get_by_role('link', name='최근 합성 주문 20건 보기')
+                recent_link.focus()
+                assert recent_link.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '최근 합성 주문')
+                assert page.get_by_role('link', name=f'{order_id} 기록 보기').count() == 1
+                assert 'TEST_CREATED' in page.locator('main').inner_text()
+                assert saved_rows(cafe24.database) == before_recent
+                history_link = page.get_by_role('link', name=f'{order_id} 기록 보기')
+                history_link.focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '합성 주문 배송 상태')
+                assert page.locator('body').evaluate('(body) => body.scrollWidth <= innerWidth')
                 # The browser reads the same exact outbox row that the real synthetic
                 # sender claims. Only its HTTP transport is replaced with a fake.
                 timeline_url = base + f'/admin/orders/test/{order_id}/history?view=html'
