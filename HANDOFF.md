@@ -1078,6 +1078,23 @@ receipt after simulated status changes. The full isolated PostgreSQL and
 Chromium verifiers need a disposable
 `VERIFY_DATABASE_URL` and must run on the exact PR revision in CI before merge.
 
+## Two-style comparison text download (Dev B, 2026-12-31)
+
+Owner: Dev B; independent review: QA agent. Acceptance: a visitor can select
+exactly two distinct editorial styles from the existing browser and save their
+seven representative senses, descriptions and observation prompts as UTF-8
+plain text; invalid, repeated, missing and unknown style keys return an HTML
+recovery page without an attachment. The flow requires no questionnaire,
+database or provider call, and makes no product or measured-fit claim. Native
+selects, buttons and a result-page link support keyboard use; the Chromium
+verifier checks the download and 320 px layout. Implementation, independent
+verification and CI remain distinct from merge, live deployment and activation.
+
+Public reference: https://www.wsetglobal.com/student-resources/systematic-approach-to-tasting-sat
+WSET describes using a consistent sensory framework to compare drinks. Ourisul
+uses its own seven existing editorial headings and its own copy; it exports a
+chosen pair rather than WSET's tasting forms or any product assessment.
+
 ## Remaining product work
 
 - Design each menu page beyond the current public landing/catalog pages.
