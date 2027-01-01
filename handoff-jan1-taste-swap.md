@@ -1,0 +1,11 @@
+# Taste comparison pair reversal handoff
+
+Ownership: DevB, `feature/taste-comparison-swap`, based on main `ccad00ff68ff1bc4a8f13893bd50b7d0d4813097`. Scope is the comparison portion of `app.py`, `test_taste_comparison.py`, and the taste-comparison browser segment of `verify_admin_browser.py`; DevA owns order/admin changes and integrates any shared-file overlap. Independent QA is assigned to the exact PR head.
+
+After a visitor submits two distinct styles with all seven answered senses, the comparison result now offers a native link to reverse the two columns. The URL carries only the already validated answers and style keys, returns to `#taste-compare`, and renders the reversed headings, select state, and matching indicators. The link is absent from the question-first and answer-only states. The existing invalid-query recovery, editorial language, and no-store response remain. No storage, DB, provider request, product taste assertion, or purchase action is added.
+
+Official public interaction reference: [Johnnie Walker UK profile and flavour page](https://www.johnniewalker.com/en-gb/whisky-cocktails/profile-flavour). Its flavour-direction comparison was already used as context for the original two-style comparison. Our addition is a simple link for reversing Ourisul's own editorial style columns; no third-party text, design, or product facts were copied.
+
+Acceptance: valid comparison reverses `style_a` and `style_b` while keeping each of the seven answers, the result anchor, seven-row table, and selected form values. A second activation restores the original order. The link is keyboard reachable with visible focus and does not cause document overflow at 320 px. No link appears before a comparison or on an invalid response.
+
+Local verification: `../catalog_review_venv/bin/python -m unittest -q test_taste_comparison test_taste_library test_taste_style_detail test_taste_sense_guide` (19 passed), browser verifier compilation, and `git diff --check`. The full browser and PostgreSQL system verifier require the disposable CI environment and remain subject to exact-head CI and independent QA before merging. Merge, main verification, deployment, and activation are separate gates.

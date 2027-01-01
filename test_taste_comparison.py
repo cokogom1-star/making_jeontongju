@@ -1,6 +1,9 @@
 """Public editorial comparison; no catalog or database access."""
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+from html import unescape
+import re
 
 from app import TASTE_QUESTIONS, TASTE_STYLES, app, compare_taste_styles
 
@@ -70,6 +73,31 @@ class TasteComparisonTests(unittest.TestCase):
         self.assertEqual(rows[2]['second_matches'], False)
         self.assertEqual(rows[-1]['first_matches'], True)
         self.assertEqual(rows[-1]['second_matches'], True)
+
+    def test_swap_link_reverses_valid_pair_and_keeps_answers(self):
+        with patch('app.products_for_page', side_effect=AssertionError('catalog called')):
+            self.assertNotIn('두 스타일 순서 바꾸기', self.client.get('/taste-explorer').get_data(as_text=True))
+            self.assertNotIn('두 스타일 순서 바꾸기', self.get().get_data(as_text=True))
+            original = self.get({'style_a': 'whisky-sherry', 'style_b': 'traditional-makgeolli'})
+            html = original.get_data(as_text=True)
+            match = re.search(r'<a href="([^"]+)">두 스타일 순서 바꾸기</a>', html)
+            self.assertIsNotNone(match)
+            swap_url = unescape(match.group(1))
+            split = urlsplit(swap_url)
+            self.assertEqual(split.path, '/taste-explorer')
+            self.assertEqual(split.fragment, 'taste-compare')
+            self.assertEqual(parse_qs(split.query), {
+                **{key: [value] for key, value in self.answers.items()},
+                'style_a': ['traditional-makgeolli'], 'style_b': ['whisky-sherry']})
+            swapped = self.client.get(swap_url)
+            self.assertEqual(swapped.status_code, 200)
+            reversed_html = swapped.get_data(as_text=True)
+            self.assertIn('달콤한 막걸리와 셰리 캐스크 위스키 비교', reversed_html)
+            self.assertIn('<option value="traditional-makgeolli" selected>', reversed_html)
+            self.assertEqual(reversed_html.count('<tr>'), 8)
+            self.assertEqual(swapped.headers['Cache-Control'], 'no-store')
+            self.assertIn('style_a=whisky-sherry', unescape(re.search(
+                r'<a href="([^"]+)">두 스타일 순서 바꾸기</a>', reversed_html).group(1)))
 
     def test_rejects_unanswered_duplicate_unknown_or_identical_styles(self):
         for extra in ({'style_a': 'whisky-sherry'},
