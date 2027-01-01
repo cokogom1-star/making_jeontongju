@@ -34,7 +34,7 @@ jobs:
       - name: Verify catalog connection diagnostics without provider access
         run: python -m unittest -v test_catalog_diagnostics
       - name: Verify editorial taste comparison without provider access
-        run: python -m unittest -v test_taste_comparison test_taste_style_detail test_taste_library test_taste_sense_guide test_taste_note
+        run: python -m unittest -v test_taste_comparison test_taste_style_detail test_taste_library test_taste_sense_guide test_taste_note test_taste_style_download
       - name: Verify production application with isolated PostgreSQL
         env:
           VERIFY_DATABASE_URL: postgresql://verify:verify_ephemeral@127.0.0.1:5432/ourisul_verify

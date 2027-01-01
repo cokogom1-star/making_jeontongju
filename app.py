@@ -394,7 +394,7 @@ def taste_style_library():
     filter_title = ' · '.join(filter(None, (category, selected[1] if selected else '',
                                             selected_second[1] if selected_second else ''))) or '전체 스타일'
     css, header, footer = shared_chrome()
-    markup = '''<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>스타일 전체 살펴보기 | 우리술</title><style>''' + css + '''</style></head><body><a class="skip-link" href="#main">본문으로 건너뛰기</a><div class="preview">취향 탐색은 정보용입니다. 이 사이트에서는 주문을 받지 않습니다.</div>''' + header + '''<main id="main"><div class="page-hero"><nav class="breadcrumb" aria-label="현재 위치"><a href="/">홈</a> / <a href="/taste-explorer">취향 탐색</a> / <span aria-current="page">스타일 전체 살펴보기</span></nav><span class="eyebrow">EDITORIAL STYLES</span><h1>스타일 전체 살펴보기</h1><p>질문에 답하기 전에, 또는 답을 살펴본 뒤 관심 있는 감각으로 스타일을 둘러보세요.</p></div><section class="page-section taste-library"><h2>감각과 술 종류로 둘러보기</h2><p class="taste-note">위스키·맥주·와인·전통주의 편집형 스타일을 함께 보여 줍니다. 기본 목록은 전체이며 술 종류를 먼저 고르지 않습니다. 원하면 서로 다른 감각 두 가지와 술 종류를 함께 골라 좁혀 볼 수 있습니다. 대표 감각은 실제 상품의 맛이나 내 취향과의 적합도를 뜻하지 않습니다.</p><form method="get" action="/taste-styles#style-list"><label for="sense-filter">살펴볼 감각</label> <select id="sense-filter" name="sense"><option value="" {% if not chosen %}selected{% endif %}>모든 감각 · 전체 스타일</option>{% for token, label, index, value in senses %}<option value="{{token}}" {% if chosen == token %}selected{% endif %}>{{label}}</option>{% endfor %}</select> <label for="sense2-filter">두 번째 감각 (선택)</label> <select id="sense2-filter" name="sense2"><option value="" {% if not chosen_second %}selected{% endif %}>두 번째 감각 고르지 않음</option>{% for token, label, index, value in senses %}<option value="{{token}}" {% if chosen_second == token %}selected{% endif %}>{{label}}</option>{% endfor %}</select> <label for="category-filter">술 종류 (선택)</label> <select id="category-filter" name="category"><option value="" {% if not category %}selected{% endif %}>모든 술 종류</option>{% for item in categories %}<option value="{{item}}" {% if category == item %}selected{% endif %}>{{item}}</option>{% endfor %}</select> <button type="submit">스타일 보기</button></form><p><a href="/taste-styles#style-list">전체 보기</a></p><section class="taste-comparison" aria-labelledby="library-compare-title"><h2 id="library-compare-title">두 스타일 나란히 보기</h2><p class="taste-note">질문에 답하지 않아도 두 편집형 스타일의 대표 감각을 비교할 수 있습니다.</p><form class="taste-compare-form" method="get" action="/taste-styles/compare"><label for="library-style-a">첫 번째 스타일</label><select id="library-style-a" name="style_a" required>{% for style in all_styles %}<option value="{{style.key}}">{{style.category}} · {{style.name}}</option>{% endfor %}</select><label for="library-style-b">두 번째 스타일</label><select id="library-style-b" name="style_b" required>{% for style in all_styles %}<option value="{{style.key}}" {% if loop.index == 2 %}selected{% endif %}>{{style.category}} · {{style.name}}</option>{% endfor %}</select><button type="submit">대표 감각 비교하기</button></form></section><div id="style-list" aria-live="polite"><h2>{{filter_title}} · {{styles|length}}가지</h2><div class="taste-results">{% for style in styles %}<article class="taste-style"><span class="eyebrow">{{style.category}} · 편집형 스타일</span><h3><a href="{{url_for('taste_style_detail', style_key=style.key, sense=chosen, sense2=chosen_second, category=category)}}">{{style.name}}</a></h3><p>{{style.character}}</p><p><strong>살펴볼 감각</strong> · {{style.explore}}</p></article>{% endfor %}</div>{% if not styles %}<p>선택한 조건에 맞는 스타일이 없습니다. 감각이나 술 종류를 바꾸거나 전체 보기를 눌러 다시 살펴보세요.</p>{% endif %}</div><p><a href="/taste-explorer">일곱 질문으로 내 취향 살펴보기</a></p></section></main>''' + footer + '''</body></html>'''
+    markup = '''<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>스타일 전체 살펴보기 | 우리술</title><style>''' + css + '''</style></head><body><a class="skip-link" href="#main">본문으로 건너뛰기</a><div class="preview">취향 탐색은 정보용입니다. 이 사이트에서는 주문을 받지 않습니다.</div>''' + header + '''<main id="main"><div class="page-hero"><nav class="breadcrumb" aria-label="현재 위치"><a href="/">홈</a> / <a href="/taste-explorer">취향 탐색</a> / <span aria-current="page">스타일 전체 살펴보기</span></nav><span class="eyebrow">EDITORIAL STYLES</span><h1>스타일 전체 살펴보기</h1><p>질문에 답하기 전에, 또는 답을 살펴본 뒤 관심 있는 감각으로 스타일을 둘러보세요.</p></div><section class="page-section taste-library"><h2>감각과 술 종류로 둘러보기</h2><p class="taste-note">위스키·맥주·와인·전통주의 편집형 스타일을 함께 보여 줍니다. 기본 목록은 전체이며 술 종류를 먼저 고르지 않습니다. 원하면 서로 다른 감각 두 가지와 술 종류를 함께 골라 좁혀 볼 수 있습니다. 대표 감각은 실제 상품의 맛이나 내 취향과의 적합도를 뜻하지 않습니다.</p><form method="get" action="/taste-styles#style-list"><label for="sense-filter">살펴볼 감각</label> <select id="sense-filter" name="sense"><option value="" {% if not chosen %}selected{% endif %}>모든 감각 · 전체 스타일</option>{% for token, label, index, value in senses %}<option value="{{token}}" {% if chosen == token %}selected{% endif %}>{{label}}</option>{% endfor %}</select> <label for="sense2-filter">두 번째 감각 (선택)</label> <select id="sense2-filter" name="sense2"><option value="" {% if not chosen_second %}selected{% endif %}>두 번째 감각 고르지 않음</option>{% for token, label, index, value in senses %}<option value="{{token}}" {% if chosen_second == token %}selected{% endif %}>{{label}}</option>{% endfor %}</select> <label for="category-filter">술 종류 (선택)</label> <select id="category-filter" name="category"><option value="" {% if not category %}selected{% endif %}>모든 술 종류</option>{% for item in categories %}<option value="{{item}}" {% if category == item %}selected{% endif %}>{{item}}</option>{% endfor %}</select> <button type="submit">스타일 보기</button></form><p><a href="/taste-styles#style-list">전체 보기</a></p><section class="taste-comparison" aria-labelledby="library-compare-title"><h2 id="library-compare-title">두 스타일 나란히 보기</h2><p class="taste-note">질문에 답하지 않아도 두 편집형 스타일의 대표 감각을 비교할 수 있습니다.</p><form class="taste-compare-form" method="get" action="/taste-styles/compare"><label for="library-style-a">첫 번째 스타일</label><select id="library-style-a" name="style_a" required>{% for style in all_styles %}<option value="{{style.key}}">{{style.category}} · {{style.name}}</option>{% endfor %}</select><label for="library-style-b">두 번째 스타일</label><select id="library-style-b" name="style_b" required>{% for style in all_styles %}<option value="{{style.key}}" {% if loop.index == 2 %}selected{% endif %}>{{style.category}} · {{style.name}}</option>{% endfor %}</select><button type="submit">대표 감각 비교하기</button><button type="submit" formaction="/taste-styles/compare.txt">두 스타일 비교 텍스트 저장하기</button></form></section><div id="style-list" aria-live="polite"><h2>{{filter_title}} · {{styles|length}}가지</h2><div class="taste-results">{% for style in styles %}<article class="taste-style"><span class="eyebrow">{{style.category}} · 편집형 스타일</span><h3><a href="{{url_for('taste_style_detail', style_key=style.key, sense=chosen, sense2=chosen_second, category=category)}}">{{style.name}}</a></h3><p>{{style.character}}</p><p><strong>살펴볼 감각</strong> · {{style.explore}}</p></article>{% endfor %}</div>{% if not styles %}<p>선택한 조건에 맞는 스타일이 없습니다. 감각이나 술 종류를 바꾸거나 전체 보기를 눌러 다시 살펴보세요.</p>{% endif %}</div><p><a href="/taste-explorer">일곱 질문으로 내 취향 살펴보기</a></p></section></main>''' + footer + '''</body></html>'''
     response = app.make_response(render_template_string(
         markup, senses=senses, chosen=chosen, chosen_second=chosen_second,
         category=category, categories=categories, selected=selected,
@@ -404,14 +404,20 @@ def taste_style_library():
     return response
 
 
+def selected_taste_style_pair():
+    """Return an exact, distinct pair of known editorial styles from the query."""
+    choices = {style['key']: style for style in TASTE_STYLES}
+    valid = set(request.args) == {'style_a', 'style_b'} and all(
+        len(request.args.getlist(key)) == 1 for key in ('style_a', 'style_b'))
+    first = choices.get(request.args.get('style_a')) if valid else None
+    second = choices.get(request.args.get('style_b')) if valid else None
+    return first, second
+
+
 @app.route('/taste-styles/compare')
 def taste_style_library_compare():
     """Compare two existing editorial profiles without questionnaire answers."""
-    choices = {style['key']: style for style in TASTE_STYLES}
-    valid = set(request.args) == {'style_a', 'style_b'} and all(
-        len(request.args.getlist(key)) == 1 for key in request.args)
-    first = choices.get(request.args.get('style_a')) if valid else None
-    second = choices.get(request.args.get('style_b')) if valid else None
+    first, second = selected_taste_style_pair()
     if first is None or second is None or first is second:
         css, header, footer = shared_chrome()
         markup = '''<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>비교할 스타일을 확인해 주세요 | 우리술</title><style>''' + css + '''</style></head><body><a class="skip-link" href="#main">본문으로 건너뛰기</a>''' + header + '''<main id="main"><section class="page-section"><h1>비교할 스타일을 확인해 주세요</h1><p>서로 다른 두 스타일을 골라 주세요.</p><a class="button" href="/taste-styles">스타일 목록으로 돌아가기</a></section></main>''' + footer + '''</body></html>'''
@@ -422,8 +428,37 @@ def taste_style_library_compare():
     second_labels = taste_style_labels(second)
     rows = [(axis, left, right) for (axis, left), (_, right) in zip(first_labels, second_labels)]
     css, header, footer = shared_chrome()
-    markup = '''<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>스타일 대표 감각 비교 | 우리술</title><style>''' + css + '''</style></head><body><a class="skip-link" href="#main">본문으로 건너뛰기</a><div class="preview">취향 탐색은 정보용입니다. 이 사이트에서는 주문을 받지 않습니다.</div>''' + header + '''<main id="main"><div class="page-hero"><nav class="breadcrumb" aria-label="현재 위치"><a href="/">홈</a> / <a href="/taste-styles">스타일 전체 살펴보기</a> / <span aria-current="page">두 스타일 비교</span></nav><h1>{{first.name}} · {{second.name}}</h1><p>두 편집형 스타일의 대표 감각을 나란히 살펴보세요.</p></div><section class="page-section taste-comparison" aria-labelledby="library-compare-result"><h2 id="library-compare-result">대표 감각 일곱 가지</h2><p class="taste-note">실제 상품의 맛이나 내 취향과의 적합도를 측정하거나 보장하지 않습니다.</p><div class="taste-compare-scroll" role="region" aria-label="두 스타일 감각 비교 표, 가로로 스크롤 가능" tabindex="0"><table><caption>두 편집형 스타일의 대표 감각</caption><thead><tr><th scope="col">감각</th><th scope="col">{{first.name}}</th><th scope="col">{{second.name}}</th></tr></thead><tbody>{% for axis, left, right in rows %}<tr><th scope="row">{{axis}}</th><td>{{left}}</td><td>{{right}}</td></tr>{% endfor %}</tbody></table></div><p><a href="/taste-styles">다른 스타일 비교하기</a></p><p><a href="/taste-explorer">일곱 질문으로 내 취향 살펴보기</a></p></section></main>''' + footer + '''</body></html>'''
+    markup = '''<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>스타일 대표 감각 비교 | 우리술</title><style>''' + css + '''</style></head><body><a class="skip-link" href="#main">본문으로 건너뛰기</a><div class="preview">취향 탐색은 정보용입니다. 이 사이트에서는 주문을 받지 않습니다.</div>''' + header + '''<main id="main"><div class="page-hero"><nav class="breadcrumb" aria-label="현재 위치"><a href="/">홈</a> / <a href="/taste-styles">스타일 전체 살펴보기</a> / <span aria-current="page">두 스타일 비교</span></nav><h1>{{first.name}} · {{second.name}}</h1><p>두 편집형 스타일의 대표 감각을 나란히 살펴보세요.</p></div><section class="page-section taste-comparison" aria-labelledby="library-compare-result"><h2 id="library-compare-result">대표 감각 일곱 가지</h2><p class="taste-note">실제 상품의 맛이나 내 취향과의 적합도를 측정하거나 보장하지 않습니다.</p><div class="taste-compare-scroll" role="region" aria-label="두 스타일 감각 비교 표, 가로로 스크롤 가능" tabindex="0"><table><caption>두 편집형 스타일의 대표 감각</caption><thead><tr><th scope="col">감각</th><th scope="col">{{first.name}}</th><th scope="col">{{second.name}}</th></tr></thead><tbody>{% for axis, left, right in rows %}<tr><th scope="row">{{axis}}</th><td>{{left}}</td><td>{{right}}</td></tr>{% endfor %}</tbody></table></div><p><a href="{{url_for('taste_style_library_compare_text', style_a=first.key, style_b=second.key)}}">이 두 스타일 비교 텍스트 저장하기</a></p><p><a href="/taste-styles">다른 스타일 비교하기</a></p><p><a href="/taste-explorer">일곱 질문으로 내 취향 살펴보기</a></p></section></main>''' + footer + '''</body></html>'''
     response = app.make_response(render_template_string(markup, first=first, second=second, rows=rows))
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+@app.route('/taste-styles/compare.txt')
+def taste_style_library_compare_text():
+    """Download the selected editorial comparison without catalog access."""
+    first, second = selected_taste_style_pair()
+    if first is None or second is None or first is second:
+        css, header, footer = shared_chrome()
+        markup = '''<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>비교할 스타일을 확인해 주세요 | 우리술</title><style>''' + css + '''</style></head><body><a class="skip-link" href="#main">본문으로 건너뛰기</a>''' + header + '''<main id="main"><section class="page-section"><h1>비교할 스타일을 확인해 주세요</h1><p>서로 다른 두 스타일을 골라 주세요.</p><a class="button" href="/taste-styles">스타일 목록으로 돌아가기</a></section></main>''' + footer + '''</body></html>'''
+        response = app.make_response((render_template_string(markup), 400))
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+    lines = ['우리술 두 스타일 비교', '',
+             f'첫 번째 스타일: {first["category"]} · {first["name"]}',
+             f'두 번째 스타일: {second["category"]} · {second["name"]}', '',
+             '대표 감각 일곱 가지']
+    for (axis, left), (_, right) in zip(taste_style_labels(first), taste_style_labels(second)):
+        lines.append(f'- {axis}: {first["name"]} {left} / {second["name"]} {right}')
+    for label, style in (('첫 번째 스타일', first), ('두 번째 스타일', second)):
+        lines.extend(['', f'{label} · {style["name"]}', style['character'],
+                      f'살펴볼 점: {style["explore"]}', f'비교해 볼 점: {style["compare"]}'])
+    lines.extend(['', '편집형 스타일의 대표 방향을 살펴보기 위한 정보입니다.',
+                  '실제 향과 맛은 제품과 사람에 따라 다릅니다.',
+                  '특정 상품, 구매 가능 여부나 측정된 적합도를 뜻하지 않습니다.', ''])
+    response = app.make_response(('\n'.join(lines), 200))
+    response.headers['Content-Type'] = 'text/plain; charset=utf-8'
+    response.headers['Content-Disposition'] = 'attachment; filename="ourisul-style-comparison.txt"'
     response.headers['Cache-Control'] = 'no-store'
     return response
 
