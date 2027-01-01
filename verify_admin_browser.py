@@ -528,6 +528,33 @@ def main():
                 check(page, '최근 합성 주문')
                 assert page.get_by_role('link', name=f'{order_id} 기록 보기').count() == 1
                 assert 'TEST_CREATED' in page.locator('main').inner_text()
+                status_filter = page.get_by_label('현재 가상 상태', exact=True)
+                status_filter.focus()
+                assert status_filter.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                status_filter.select_option('TEST_PREPARED')
+                filter_button = page.get_by_role('button', name='상태로 조회')
+                filter_button.focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '최근 합성 주문')
+                assert status_filter.input_value() == 'TEST_PREPARED'
+                assert '선택한 상태의 합성 주문이 없습니다' in page.locator('main').inner_text()
+                assert page.get_by_role('link', name=f'{order_id} 기록 보기').count() == 0
+                assert saved_rows(cafe24.database) == before_recent
+                all_link = page.get_by_role('link', name='모든 상태 보기')
+                all_link.focus()
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '최근 합성 주문')
+                assert status_filter.input_value() == ''
+                assert page.get_by_role('link', name=f'{order_id} 기록 보기').count() == 1
+                assert page.goto(base + '/admin/orders/test/recent?status=NOT_REAL').status == 400
+                check(page, '합성 주문 상태 선택 확인')
+                assert page.get_by_role('link', name='모든 상태 보기').count() == 1
+                private_ok(page.goto(base + '/admin/orders/test/recent'))
                 assert saved_rows(cafe24.database) == before_recent
                 history_link = page.get_by_role('link', name=f'{order_id} 기록 보기')
                 history_link.focus()

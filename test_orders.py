@@ -24,15 +24,19 @@ bp = Blueprint('test_orders', __name__)
 SOURCE = 'synthetic'
 RECENT_LIMIT = 20
 KST = timezone(timedelta(hours=9))
+RECENT_STATUSES = (
+    ('TEST_CREATED', '기록됨'), ('TEST_PREPARED', '준비 완료'),
+    ('TEST_SHIPPED', '발송 시연'), ('TEST_DELIVERED', '전달 완료 시연'),
+)
 
 TRACKING_STYLE = '''<style>
 *{box-sizing:border-box}body{max-width:720px;margin:0 auto;padding:24px 18px;
 font:16px/1.6 system-ui,sans-serif;color:#24221e;background:#f6f2e9}
 h1{font-size:clamp(1.5rem,5vw,2.2rem)}form{display:grid;gap:12px;margin:24px 0}
-input,button{font:inherit;padding:10px;max-width:100%}button{cursor:pointer}
+input,select,button{font:inherit;padding:10px;max-width:100%}button{cursor:pointer}
 ol{padding-left:24px}li{padding:8px 0;border-bottom:1px solid #d8d1c4}
 p,li{overflow-wrap:anywhere}
-a{color:inherit}a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #7b421f;outline-offset:3px}
+a{color:inherit}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #7b421f;outline-offset:3px}
 small{display:block;color:#625b51}input{width:100%}
 dl{margin:8px 0 20px}dt{font-weight:600}dd{margin:0 0 8px;overflow-wrap:anywhere}
 </style>'''
@@ -117,12 +121,19 @@ RECENT_ORDERS = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>최근 합성 주문 | 우리술</title>'''
     + TRACKING_STYLE + '''</head><body><main><h1>최근 합성 주문</h1>
-<p>관리자 전용 미운영 시연입니다. 실제 주문·배송 정보가 아닙니다. 가장 최근에 기록된 합성 주문 최대 20건을 이 화면을 열 때 조회합니다.</p>
+<p>관리자 전용 미운영 시연입니다. 실제 주문·배송 정보가 아닙니다. 선택한 상태에서 가장 최근에 기록된 합성 주문 최대 20건을 이 화면을 열 때 조회합니다.</p>
+<form method="get" action="{{url_for('test_orders.recent_test_orders')}}">
+<label for="recent-status">현재 가상 상태</label>
+<select id="recent-status" name="status"><option value="" {% if not selected_status %}selected{% endif %}>모든 상태</option>
+{% for value, label in statuses %}<option value="{{value}}" {% if selected_status == value %}selected{% endif %}>{{label}} ({{value}})</option>{% endfor %}</select>
+<button type="submit">상태로 조회</button></form>
 {% if rows %}<ol>{% for row in rows %}<li>
 <a href="{{url_for('test_orders.test_order_history', order_id=row.order_id, view='html')}}">{{row.order_id}} 기록 보기</a>
 <small>현재 가상 상태: {{row.status}} · 기록 시각: <time datetime="{{row.created_at.isoformat()}}">{{row.created_at.strftime('%Y-%m-%d %H:%M:%S')}} KST</time></small>
-</li>{% endfor %}</ol>{% else %}<p>표시할 합성 주문이 없습니다. 관리자 조회 화면에서 새 가상 주문을 기록하거나 나중에 다시 확인하세요.</p>{% endif %}
-<p><a href="{{url_for('test_orders.recent_test_orders')}}">최근 목록 다시 확인</a></p>
+</li>{% endfor %}</ol>{% elif selected_status %}<p>선택한 상태의 합성 주문이 없습니다. 다른 상태를 선택하거나 모든 상태를 확인하세요.</p>
+{% else %}<p>표시할 합성 주문이 없습니다. 관리자 조회 화면에서 새 가상 주문을 기록하거나 나중에 다시 확인하세요.</p>{% endif %}
+<p><a href="{{url_for('test_orders.recent_test_orders', status=selected_status) if selected_status else url_for('test_orders.recent_test_orders')}}">최근 목록 다시 확인</a></p>
+{% if selected_status %}<p><a href="{{url_for('test_orders.recent_test_orders')}}">모든 상태 보기</a></p>{% endif %}
 <p><a href="{{url_for('test_orders.create_test_order', view='html')}}">합성 주문 ID 조회로 돌아가기</a></p>
 </main></body></html>''')
 
@@ -131,8 +142,17 @@ RECENT_ORDERS_ERROR = ('''<!doctype html><html lang="ko"><head><meta charset="ut
 <meta name="robots" content="noindex,nofollow"><title>합성 주문 목록을 확인해 주세요 | 우리술</title>'''
     + TRACKING_STYLE + '''</head><body><main><h1>합성 주문 목록을 확인해 주세요</h1>
 <p role="alert">현재 저장된 합성 주문 목록을 읽을 수 없습니다. 잠시 후 다시 확인해 주세요.</p>
-<p><a href="{{url_for('test_orders.recent_test_orders')}}">최근 목록 다시 확인</a></p>
+<p><a href="{{url_for('test_orders.recent_test_orders', status=selected_status) if selected_status else url_for('test_orders.recent_test_orders')}}">같은 상태 다시 확인</a></p>
+<p><a href="{{url_for('test_orders.recent_test_orders')}}">모든 상태 보기</a></p>
 <p><a href="{{url_for('test_orders.create_test_order', view='html')}}">합성 주문 ID 조회로 돌아가기</a></p>
+</main></body></html>''')
+
+RECENT_ORDERS_INVALID = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>합성 주문 상태 선택 확인 | 우리술</title>'''
+    + TRACKING_STYLE + '''</head><body><main><h1>합성 주문 상태 선택 확인</h1>
+<p role="alert">선택한 가상 상태를 사용할 수 없습니다. 목록에서 다시 선택해 주세요.</p>
+<p><a href="{{url_for('test_orders.recent_test_orders')}}">모든 상태 보기</a></p>
 </main></body></html>''')
 
 TRACKING_CONFLICT = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
@@ -465,19 +485,25 @@ def order_snapshot(order_id, connect=database):
         raise ValueError('Synthetic order tables are not initialized') from exc
 
 
-def recent_synthetic_orders(connect=database):
+def recent_synthetic_orders(status=None, connect=database):
     """Read a bounded list backed by test-order, state, and synthetic notice rows."""
+    if status is not None and status not in dict(RECENT_STATUSES):
+        raise ValueError('Invalid synthetic status filter')
     try:
         with connect() as conn:
             conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-            rows = conn.execute('''SELECT t.order_id, s.status, t.created_at
+            query = '''SELECT t.order_id, s.status, t.created_at
                 FROM ourisul_test_orders AS t
                 JOIN ourisul_test_order_state AS s ON s.order_id = t.order_id
                 JOIN ourisul_order_notice AS n
                   ON n.source = %s AND n.order_id = t.order_id
-                WHERE t.order_id ~ '^TEST-[0-9a-f]{32}$'
-                ORDER BY t.created_at DESC, t.order_id DESC LIMIT %s''',
-                (SOURCE, RECENT_LIMIT)).fetchall()
+                WHERE t.order_id ~ '^TEST-[0-9a-f]{32}$' '''
+            params = [SOURCE]
+            if status is not None:
+                query += 'AND s.status = %s '
+                params.append(status)
+            query += 'ORDER BY t.created_at DESC, t.order_id DESC LIMIT %s'
+            rows = conn.execute(query, (*params, RECENT_LIMIT)).fetchall()
             return [{'order_id': order_id, 'status': status,
                      'created_at': created_at.astimezone(KST)}
                     for order_id, status, created_at in rows]
@@ -655,11 +681,16 @@ def lookup_test_order():
 @protected
 def recent_test_orders():
     """Find recent synthetic rehearsals without an exact ID or any writes."""
+    values = request.args.getlist('status')
+    if len(values) > 1 or (values and values[0] and values[0] not in dict(RECENT_STATUSES)):
+        return render_template_string(RECENT_ORDERS_INVALID), 400
+    selected_status = values[0] if values and values[0] else None
     try:
-        rows = recent_synthetic_orders()
+        rows = recent_synthetic_orders(selected_status)
     except psycopg.Error:
-        return render_template_string(RECENT_ORDERS_ERROR), 503
-    return render_template_string(RECENT_ORDERS, rows=rows)
+        return render_template_string(RECENT_ORDERS_ERROR, selected_status=selected_status), 503
+    return render_template_string(RECENT_ORDERS, rows=rows,
+                                  selected_status=selected_status, statuses=RECENT_STATUSES)
 
 
 @bp.route('/admin/orders/test/<order_id>/history', methods=['GET', 'POST'])
