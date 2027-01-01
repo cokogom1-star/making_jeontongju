@@ -570,6 +570,22 @@ def main():
                 check(page, '최근 합성 주문')
                 assert status_filter.input_value() == ''
                 assert page.get_by_role('link', name=f'{order_id} 기록 보기').count() == 1
+                status_filter.select_option('TEST_CREATED')
+                page.get_by_role('button', name='상태로 조회').click()
+                check(page, '최근 합성 주문')
+                page.get_by_role('link', name=f'{order_id} 기록 보기').click()
+                check(page, '합성 주문 배송 상태')
+                return_link = page.get_by_role('link', name='선택한 상태의 최근 목록으로 돌아가기')
+                return_link.focus()
+                assert return_link.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                private_ok(navigation.value)
+                check(page, '최근 합성 주문')
+                assert status_filter.input_value() == 'TEST_CREATED'
+                assert page.get_by_role('link', name=f'{order_id} 기록 보기').count() == 1
+                assert saved_rows(cafe24.database) == before_recent
                 assert page.goto(base + '/admin/orders/test/recent?status=NOT_REAL').status == 400
                 check(page, '합성 주문 상태 선택 확인')
                 assert page.get_by_role('link', name='모든 상태 보기').count() == 1

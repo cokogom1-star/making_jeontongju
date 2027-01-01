@@ -1535,6 +1535,7 @@ def main():
                     quantity_help(inspect(self.get('/admin/orders/test/rehearsal')))
 
                 def test_recent_synthetic_orders_are_bounded_authorized_and_read_only(self):
+                    from html import unescape
                     path = '/admin/orders/test/recent'
                     self.assertEqual(self.client.get(path).status_code, 401)
                     with patch.dict(os.environ, {'SYNTHETIC_ORDER_TEST_ENABLED': 'false'}):
@@ -1602,6 +1603,23 @@ def main():
                     self.assertIn('value="TEST_CREATED" selected', filtered_html)
                     self.assertIn('href="/admin/orders/test/recent?status=TEST_CREATED"',
                                   filtered_html)
+                    filtered_history = re.search(
+                        rf'href="([^"]+)"[^>]*>{ids[-3]} 기록 보기</a>', filtered_html)
+                    self.assertIsNotNone(filtered_history)
+                    filtered_history_url = unescape(filtered_history.group(1))
+                    self.assertIn('recent_status=TEST_CREATED', filtered_history_url)
+                    history = self.get(filtered_history_url)
+                    self.assertEqual(history.status_code, 200)
+                    self.assertIn('href="/admin/orders/test/recent?status=TEST_CREATED"',
+                                  history.get_data(as_text=True))
+                    self.assertIn('선택한 상태의 최근 목록으로 돌아가기',
+                                  history.get_data(as_text=True))
+                    self.assertIn('recent_status=TEST_CREATED',
+                                  history.get_data(as_text=True))
+                    self.assertEqual(self.get(path + '?status=TEST_CREATED').status_code, 200)
+                    tampered = self.get(filtered_history_url.replace(
+                        'recent_status=TEST_CREATED', 'recent_status=UNKNOWN'))
+                    self.assertNotIn('recent?status=', tampered.get_data(as_text=True))
                     prepared = self.get(path + '?status=TEST_PREPARED')
                     self.assertEqual(prepared.get_data(as_text=True).count('기록 보기</a>'), 1)
                     self.assertIn(ids[-1], prepared.get_data(as_text=True))
@@ -1632,6 +1650,19 @@ def main():
                     self.assertIn('href="/admin/orders/test/recent?status=TEST_PREPARED"',
                                   filtered_failure.get_data(as_text=True))
                     self.assertNotIn('private DB detail', filtered_failure.get_data(as_text=True))
+                    with self.client.session_transaction() as sess:
+                        csrf = sess['test_order_csrf']
+                    history_html = history.get_data(as_text=True)
+                    request_key = re.search(r'name="request_key" value="([^"]+)"', history_html)
+                    self.assertIsNotNone(request_key)
+                    advanced = self.post(filtered_history_url, data={
+                        'csrf': csrf, 'status': 'TEST_PREPARED', 'expected_version': '0',
+                        'request_key': request_key.group(1)})
+                    self.assertEqual(advanced.status_code, 303)
+                    self.assertIn('recent_status=TEST_CREATED', advanced.location)
+                    after_advance = self.get(advanced.location)
+                    self.assertIn('href="/admin/orders/test/recent?status=TEST_CREATED"',
+                                  after_advance.get_data(as_text=True))
 
                 def test_synthetic_tracking_html_admin_flow_is_read_only(self):
                     form_path = '/admin/orders/test?view=html'

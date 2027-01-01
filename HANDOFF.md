@@ -1,5 +1,24 @@
 # Handoff
 
+## Recent synthetic order status return (Dev A, 2027-01-01)
+
+Owner: Dev A; independent review: QA agent. Acceptance: an administrator who
+filters the recent synthetic-order list can open a row's history and return to
+the same selected status through a visible keyboard-operable link. A successful
+simulated status transition keeps that return context, even if the order no
+longer matches the filter. Direct history visits still link to the unfiltered
+list. Only the four existing status values are carried; an unknown or repeated
+context value cannot become a return URL. The list and history reads stay
+private, bounded and read-only, with no provider send or live order action.
+
+Reference: https://design-system.service.gov.uk/components/back-link/
+The GOV.UK Design System explains the need to return to the previous step in a
+multi-page flow. This implementation uses a normal server-rendered link to the
+known filtered list URL, rather than browser history or a copied component.
+The disposable PostgreSQL verifier covers the filtered navigation, status
+transition and tampered context. Chromium checks the 320 px keyboard return
+flow. Exact-head CI and independent review are required before promotion.
+
 ## Same-ID retry from a missing fictional receipt
 
 When a session-owned fictional receipt returns 404 because its sandbox snapshot
