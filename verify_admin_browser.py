@@ -443,6 +443,25 @@ def main():
                     timeout=5000)
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
+                swap_link = page.get_by_role('link', name='두 스타일 순서 바꾸기')
+                swap_link.focus()
+                assert swap_link.evaluate('(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                assert page.locator('#style-a').input_value() == 'traditional-makgeolli'
+                assert page.locator('#style-b').input_value() == 'whisky-sherry'
+                assert '달콤한 막걸리와 셰리 캐스크 위스키 비교' in page.locator(
+                    '#taste-compare-result-title').inner_text()
+                assert page.locator('.taste-form input[name="aroma"][value="fruit"]').is_checked()
+                assert page.locator('.taste-compare-scroll tbody tr').count() == 7
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                with page.expect_navigation() as navigation:
+                    page.get_by_role('link', name='두 스타일 순서 바꾸기').click()
+                assert navigation.value.status == 200
+                assert page.locator('#style-a').input_value() == 'whisky-sherry'
+                assert page.locator('#style-b').input_value() == 'traditional-makgeolli'
+
                 page.locator('#style-b').select_option('whisky-sherry')
                 page.get_by_role('button', name='선택한 두 스타일 비교하기').focus()
                 with page.expect_navigation() as navigation:
