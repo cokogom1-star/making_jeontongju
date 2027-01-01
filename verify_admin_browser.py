@@ -220,6 +220,15 @@ def main():
                 assert page.goto(base + '/taste-styles').status == 200
                 page.get_by_label('첫 번째 스타일').select_option('whisky-bourbon')
                 page.get_by_label('두 번째 스타일').select_option('beer-helles')
+                page.get_by_role('button', name='두 스타일 비교 텍스트 저장하기').focus()
+                with page.expect_download() as pair_file:
+                    page.keyboard.press('Enter')
+                assert pair_file.value.suggested_filename == 'ourisul-style-comparison.txt'
+                pair_text = Path(pair_file.value.path()).read_text(encoding='utf-8')
+                assert '첫 번째 스타일: 위스키 · 버번' in pair_text
+                assert '두 번째 스타일: 맥주 · 헬레스 라거' in pair_text
+                assert '특정 상품, 구매 가능 여부나 측정된 적합도를 뜻하지 않습니다.' in pair_text
+                assert page.locator('body').evaluate('(body) => body.scrollWidth <= innerWidth')
                 page.get_by_role('button', name='대표 감각 비교하기').focus()
                 with page.expect_navigation() as navigation:
                     page.keyboard.press('Enter')
@@ -227,6 +236,10 @@ def main():
                 check(page, '버번 · 헬레스 라거')
                 assert page.locator('.taste-compare-scroll th[scope="row"]').count() == 7
                 assert page.locator('body').evaluate('(body) => body.scrollWidth <= innerWidth')
+                page.get_by_role('link', name='이 두 스타일 비교 텍스트 저장하기').focus()
+                with page.expect_download() as pair_from_result:
+                    page.keyboard.press('Enter')
+                assert Path(pair_from_result.value.path()).read_text(encoding='utf-8') == pair_text
                 page.get_by_role('link', name='다른 스타일 비교하기').focus()
                 with page.expect_navigation() as navigation:
                     page.keyboard.press('Enter')
