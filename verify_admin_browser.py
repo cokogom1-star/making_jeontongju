@@ -169,6 +169,11 @@ def main():
                 assert page.goto(base + '/taste-styles?q=막걸리&q=탁주').status == 400
                 assert page.get_by_role('link', name='스타일 전체 보기').count() == 1
                 assert page.goto(base + '/taste-styles').status == 200
+                page.get_by_label('스타일 이름 검색').fill('x' * 80)
+                page.get_by_role('button', name='스타일 보기', exact=True).click()
+                check(page, '스타일 전체 살펴보기')
+                assert page.locator('#style-list article').count() == 0
+                assert page.goto(base + '/taste-styles').status == 200
                 # Optional category and sense are intersected, while the
                 # unfiltered editorial library remains the default.
                 page.get_by_label('술 종류 (선택)').select_option('위스키')

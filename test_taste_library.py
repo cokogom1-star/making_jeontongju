@@ -158,6 +158,9 @@ class TasteLibraryTest(unittest.TestCase):
             self.assertEqual(rendered.count('class="taste-style"'), 0)
             escaped = self.client.get('/taste-styles', query_string={'q': '<script>'})
             self.assertNotIn('<script>', escaped.get_data(as_text=True))
+            longest = self.client.get('/taste-styles', query_string={'q': 'x' * 80})
+            self.assertEqual(longest.status_code, 200)
+            self.assertIn('x' * 80, longest.get_data(as_text=True))
 
     def test_category_and_sense_filters_compose_without_changing_diagnosis(self):
         with patch('app.products_for_page', side_effect=AssertionError('provider access')):
