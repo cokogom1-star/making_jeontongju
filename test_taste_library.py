@@ -19,7 +19,7 @@ class TasteLibraryTest(unittest.TestCase):
             html = page.get_data(as_text=True)
             self.assertEqual(page.status_code, 200)
             self.assertEqual(html.count('class="taste-style"'), len(TASTE_STYLES))
-            self.assertIn('href="/taste-styles/whisky-bourbon?sense=&amp;sense2=&amp;category="', html)
+            self.assertIn('href="/taste-styles/whisky-bourbon?sense=&amp;sense2=&amp;category=&amp;q="', html)
             self.assertIn('value="" selected', html)
             self.assertNotIn('상품 상세', html)
             self.assertIn('href="/taste-styles"', self.client.get('/taste-explorer').get_data(as_text=True))
@@ -42,7 +42,8 @@ class TasteLibraryTest(unittest.TestCase):
                       {'category': '전통주', 'extra': 'x'},
                       [('sense', 'aroma:fruit'), ('sense', 'aroma:fruit')],
                       [('sense2', 'body:full'), ('sense2', 'body:full')],
-                      [('category', '맥주'), ('category', '와인')]):
+                      [('category', '맥주'), ('category', '와인')],
+                      [('q', '탁주'), ('q', '버번')], {'q': '가' * 81}):
             page = self.client.get('/taste-styles', query_string=query)
             self.assertEqual(page.status_code, 400)
             self.assertIn('href="/taste-styles#style-list"', page.get_data(as_text=True))
@@ -62,7 +63,7 @@ class TasteLibraryTest(unittest.TestCase):
                 self.assertIsNotNone(link)
                 detail_url = unescape(link.group(1))
                 self.assertEqual(parse_qs(urlsplit(detail_url).query, keep_blank_values=True),
-                                 {key: [value] for key, value in query.items()})
+                                 {**{key: [value] for key, value in query.items()}, 'q': ['']})
                 detail = self.client.get(detail_url)
                 self.assertEqual(detail.status_code, 200)
                 return_link = re.search(r'href="([^"]+)"[^>]*>스타일 목록으로 돌아가기',
@@ -72,7 +73,7 @@ class TasteLibraryTest(unittest.TestCase):
                 self.assertEqual(urlsplit(return_url).path, '/taste-styles')
                 self.assertEqual(urlsplit(return_url).fragment, 'style-list')
                 self.assertEqual(parse_qs(urlsplit(return_url).query, keep_blank_values=True),
-                                 {key: [value] for key, value in query.items()})
+                                 {**{key: [value] for key, value in query.items()}, 'q': ['']})
                 self.assertEqual(self.client.get(return_url).status_code, 200)
 
     def test_detail_rejects_tampered_filter_context_with_recovery(self):
@@ -85,6 +86,9 @@ class TasteLibraryTest(unittest.TestCase):
             [('sense', 'aroma:fruit'), ('category', '위스키')],
             [('sense', 'aroma:fruit'), ('sense2', ''), ('category', 'unknown')],
             valid + [(TASTE_QUESTIONS[0][0], 'fruit')],
+            valid + [('q', '막걸리'), ('q', '탁주')],
+            valid + [('q', '가' * 81)],
+            [('q', '탁주')],
         )
         for query in invalid:
             page = self.client.get('/taste-styles/whisky-bourbon', query_string=query)
@@ -118,6 +122,42 @@ class TasteLibraryTest(unittest.TestCase):
                 if not expected:
                     self.assertIn('선택한 조건에 맞는 스타일이 없습니다', html)
                     self.assertIn('href="/taste-styles#style-list">전체 보기</a>', html)
+
+    def test_name_search_combines_with_filters_and_preserves_detail_return(self):
+        with patch('app.products_for_page', side_effect=AssertionError('provider access')):
+            for query, expected in (({'q': '막걸리'}, ('traditional-makgeolli',)),
+                                    ({'q': 'ipa'}, ('beer-ipa',)),
+                                    ({'q': '  IPA  ', 'category': '맥주'}, ('beer-ipa',)),
+                                    ({'q': '위스키', 'sense': 'aroma:fruit',
+                                      'category': '위스키'}, ('whisky-sherry', 'whisky-fruity-malt')),
+                                    ({'q': '  '}, tuple(style['key'] for style in TASTE_STYLES))):
+                page = self.client.get('/taste-styles', query_string=query)
+                html = page.get_data(as_text=True)
+                self.assertEqual(page.status_code, 200)
+                self.assertEqual(html.count('class="taste-style"'), len(expected))
+                self.assertIn(f'value="{query["q"].strip()}"', html)
+                for key in expected:
+                    self.assertIn(f'href="/taste-styles/{key}?sense=', html)
+                if len(expected) == 1:
+                    link = re.search(r'href="([^" ]*?/taste-styles/[a-z-]+\?[^" ]+)"', html)
+                    detail_url = unescape(link.group(1))
+                    detail = self.client.get(detail_url)
+                    self.assertEqual(detail.status_code, 200)
+                    return_url = unescape(re.search(
+                        r'href="([^"]+)"[^>]*>스타일 목록으로 돌아가기',
+                        detail.get_data(as_text=True)).group(1))
+                    self.assertEqual(parse_qs(urlsplit(return_url).query, keep_blank_values=True),
+                                     parse_qs(urlsplit(detail_url).query, keep_blank_values=True))
+                    self.assertEqual(self.client.get(return_url).status_code, 200)
+            empty = self.client.get('/taste-styles', query_string={'q': '없는 스타일',
+                                                                  'category': '전통주'})
+            rendered = empty.get_data(as_text=True)
+            self.assertEqual(empty.status_code, 200)
+            self.assertIn('검색어나 선택한 조건에 맞는 스타일이 없습니다', rendered)
+            self.assertIn('href="/taste-styles#style-list">전체 보기</a>', rendered)
+            self.assertEqual(rendered.count('class="taste-style"'), 0)
+            escaped = self.client.get('/taste-styles', query_string={'q': '<script>'})
+            self.assertNotIn('<script>', escaped.get_data(as_text=True))
 
     def test_category_and_sense_filters_compose_without_changing_diagnosis(self):
         with patch('app.products_for_page', side_effect=AssertionError('provider access')):

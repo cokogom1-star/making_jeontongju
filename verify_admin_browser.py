@@ -137,6 +137,38 @@ def main():
                 assert library.status == 200
                 check(page, '스타일 전체 살펴보기')
                 assert page.locator('#style-list article').count() == 28
+                name_query = page.get_by_label('스타일 이름 검색')
+                name_query.fill('ipa')
+                name_query.focus()
+                assert name_query.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                with page.expect_navigation() as navigation:
+                    page.keyboard.press('Enter')
+                assert navigation.value.status == 200
+                check(page, '스타일 전체 살펴보기')
+                assert page.get_by_label('스타일 이름 검색').input_value() == 'ipa'
+                assert page.locator('#style-list article').count() == 1
+                assert page.locator('#style-list article h3').inner_text() == 'IPA'
+                searched_url = page.url
+                with page.expect_navigation() as navigation:
+                    page.locator('#style-list article h3 a').press('Enter')
+                assert navigation.value.status == 200
+                with page.expect_navigation() as navigation:
+                    page.get_by_role('link', name='스타일 목록으로 돌아가기').press('Enter')
+                assert navigation.value.status == 200
+                assert parse_qs(urlparse(page.url).query, keep_blank_values=True) == parse_qs(
+                    urlparse(searched_url).query, keep_blank_values=True)
+                page.get_by_label('스타일 이름 검색').fill('없는 스타일')
+                page.get_by_role('button', name='스타일 보기', exact=True).click()
+                check(page, '스타일 전체 살펴보기')
+                assert page.locator('#style-list article').count() == 0
+                assert '검색어나 선택한 조건에 맞는 스타일이 없습니다' in page.locator('#style-list').inner_text()
+                page.get_by_role('link', name='전체 보기', exact=True).click()
+                check(page, '스타일 전체 살펴보기')
+                assert page.locator('#style-list article').count() == 28
+                assert page.goto(base + '/taste-styles?q=막걸리&q=탁주').status == 400
+                assert page.get_by_role('link', name='스타일 전체 보기').count() == 1
+                assert page.goto(base + '/taste-styles').status == 200
                 # Optional category and sense are intersected, while the
                 # unfiltered editorial library remains the default.
                 page.get_by_label('술 종류 (선택)').select_option('위스키')
