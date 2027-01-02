@@ -106,7 +106,7 @@ delivered도 대기열의 전송 기록일 뿐 실제 Slack 수신을 보장하�
 <h2>변경 이력</h2><ol>{% for event in history.events %}
 <li>{{event.to_status}}<small>버전 {{event.version}} · {{event.created_at}}</small></li>
 {% endfor %}</ol>{% if next_status %}
-<form method="post" action="{{url_for('test_orders.test_order_history', order_id=history.order_id, view='html')}}">
+<form method="post" action="{{url_for('test_orders.test_order_history', order_id=history.order_id, view='html', recent_status=recent_status) if recent_status else url_for('test_orders.test_order_history', order_id=history.order_id, view='html')}}">
 <input type="hidden" name="csrf" value="{{csrf}}">
 <input type="hidden" name="status" value="{{next_status}}">
 <input type="hidden" name="expected_version" value="{{history.version}}">
@@ -114,7 +114,7 @@ delivered도 대기열의 전송 기록일 뿐 실제 Slack 수신을 보장하�
 <button type="submit">{{next_label}}</button></form>{% else %}
 <p>합성 배송 시연이 완료되었습니다.</p>{% endif %}
 <p><a href="{{url_for('test_orders.create_test_order', view='html')}}">다른 합성 주문 조회</a></p>
-<p><a href="{{url_for('test_orders.recent_test_orders')}}">최근 합성 주문 보기</a></p>
+<p><a href="{{url_for('test_orders.recent_test_orders', status=recent_status) if recent_status else url_for('test_orders.recent_test_orders')}}">{{'선택한 상태의 최근 목록으로 돌아가기' if recent_status else '최근 합성 주문 보기'}}</a></p>
 </main></body></html>''')
 
 RECENT_ORDERS = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
@@ -128,7 +128,7 @@ RECENT_ORDERS = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 {% for value, label in statuses %}<option value="{{value}}" {% if selected_status == value %}selected{% endif %}>{{label}} ({{value}})</option>{% endfor %}</select>
 <button type="submit">상태로 조회</button></form>
 {% if rows %}<ol>{% for row in rows %}<li>
-<a href="{{url_for('test_orders.test_order_history', order_id=row.order_id, view='html')}}">{{row.order_id}} 기록 보기</a>
+<a href="{{url_for('test_orders.test_order_history', order_id=row.order_id, view='html', recent_status=selected_status) if selected_status else url_for('test_orders.test_order_history', order_id=row.order_id, view='html')}}">{{row.order_id}} 기록 보기</a>
 <small>현재 가상 상태: {{row.status}} · 기록 시각: <time datetime="{{row.created_at.isoformat()}}">{{row.created_at.strftime('%Y-%m-%d %H:%M:%S')}} KST</time></small>
 </li>{% endfor %}</ol>{% elif selected_status %}<p>선택한 상태의 합성 주문이 없습니다. 다른 상태를 선택하거나 모든 상태를 확인하세요.</p>
 {% else %}<p>표시할 합성 주문이 없습니다. 관리자 조회 화면에서 새 가상 주문을 기록하거나 나중에 다시 확인하세요.</p>{% endif %}
@@ -693,6 +693,12 @@ def recent_test_orders():
                                   selected_status=selected_status, statuses=RECENT_STATUSES)
 
 
+def recent_status_from_history():
+    """Only carry a known recent-list filter across an HTML history visit."""
+    values = request.args.getlist('recent_status')
+    return values[0] if len(values) == 1 and values[0] in dict(RECENT_STATUSES) else None
+
+
 @bp.route('/admin/orders/test/<order_id>/history', methods=['GET', 'POST'])
 @protected
 def test_order_history(order_id):
@@ -727,6 +733,7 @@ def test_order_history(order_id):
                                                                          '알 수 없는 상태'),
                                           next_status=next_status,
                                           next_label=NEXT_LABELS.get(next_status),
+                                          recent_status=recent_status_from_history(),
                                           csrf=session['test_order_csrf'],
                                           request_key=secrets.token_urlsafe(24))
         try:
@@ -767,6 +774,6 @@ def test_order_history(order_id):
         return tracking_post_error(400, order_id)
     if request.args.get('view') == 'html':
         return redirect(url_for('test_orders.test_order_history', order_id=order_id,
-                                view='html'), code=303)
+                                view='html', recent_status=recent_status_from_history()), code=303)
     return result
 
