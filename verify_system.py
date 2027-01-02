@@ -6,6 +6,7 @@ Uses the application modules, Flask routes, encryption, SQL and durable outbox.
 Cafe24/Toss/Slack are synthetic adapters: this does NOT certify provider E2E.
 No production DB fallback. Every run creates and drops its own random schema.
 """
+import csv
 import io
 from html.parser import HTMLParser
 from itertools import product
@@ -2240,6 +2241,69 @@ def main():
                     self.assertEqual(test_orders.order_snapshot(order_id)['status'], 'TEST_PREPARED')
                     self.assertEqual(test_orders.order_snapshot(order_id)['notice']['state'], 'delivered')
                     self.assertEqual(test_orders.order_snapshot(order_id)['items'][0]['quantity'], 2)
+
+                def test_synthetic_order_csv_exports_one_private_read_only_snapshot(self):
+                    order_id = 'TEST-' + secrets.token_hex(16)
+                    path = f'/admin/orders/test/{order_id}/export.csv'
+                    self.assertEqual(self.client.get(path).status_code, 401)
+                    with patch.dict(os.environ, {'SYNTHETIC_ORDER_TEST_ENABLED': 'false'}):
+                        self.assertEqual(self.get(path).status_code, 404)
+                    self.assertEqual(self.get(path).status_code, 404)
+                    self.assertIn('합성 주문 다시 조회하기', self.get(path).get_data(as_text=True))
+                    self.assertEqual(self.get('/admin/orders/test/bad/export.csv').status_code, 404)
+                    self.assertTrue(test_orders.record_test_order(order_id, scenario={
+                        'SYNTHETIC-CHEONGJU': 2, 'SYNTHETIC-TAKJU': 1}))
+                    fulfillment.transition(order_id, 'TEST_PREPARED', 0, 'export-step')
+                    tables = ('ourisul_test_orders', 'ourisul_test_order_item',
+                              'ourisul_test_order_state', 'ourisul_test_order_event',
+                              'ourisul_order_notice')
+
+                    def saved():
+                        with cafe24.database() as conn:
+                            return {table: conn.execute(f'SELECT * FROM {table} ORDER BY 1, 2').fetchall()
+                                    for table in tables}
+
+                    before = saved()
+                    original_snapshot = test_orders.order_snapshot
+                    with patch.object(test_orders, 'order_snapshot', wraps=original_snapshot) as read:
+                        exported = self.get(path)
+                    self.assertEqual(read.call_count, 1)
+                    self.assertEqual(exported.status_code, 200)
+                    self.assertEqual(exported.mimetype, 'text/csv')
+                    self.assertIn(f'filename="synthetic-order-{order_id}.csv"',
+                                  exported.headers['Content-Disposition'])
+                    self.assertEqual(exported.headers['Cache-Control'], 'no-store')
+                    body = exported.get_data(as_text=True)
+                    self.assertIn('\r\n', body)
+                    rows = list(csv.reader(io.StringIO(body)))
+                    self.assertEqual(rows[0], ['구분', 'ID', '이름/안내', '수량', '상태', '버전', '시각'])
+                    self.assertIn('실제 주문·결제·배송', rows[1][2])
+                    self.assertEqual(rows[2], ['주문', order_id, '', '', 'TEST_PREPARED', '1', ''])
+                    self.assertEqual(rows[3][0:2], ['알림', order_id])
+                    self.assertEqual(rows[3][4], 'ready')
+                    self.assertEqual([(row[1], row[3]) for row in rows if row[0] == '가상 품목'],
+                                     [('SYNTHETIC-CHEONGJU', '2'), ('SYNTHETIC-TAKJU', '1')])
+                    self.assertEqual([(row[4], row[5]) for row in rows if row[0] == '상태 이력'],
+                                     [('TEST_CREATED', '0'), ('TEST_PREPARED', '1')])
+                    self.assertEqual(saved(), before)
+                    html = self.get(f'/admin/orders/test/{order_id}/history?view=html')
+                    self.assertIn(f'href="{path}"', html.get_data(as_text=True))
+                    with patch.object(test_orders, 'order_snapshot',
+                                      side_effect=psycopg.OperationalError('private DB detail')):
+                        unavailable = self.get(path)
+                    self.assertEqual(unavailable.status_code, 503)
+                    self.assertIn('같은 ID 다시 조회하기', unavailable.get_data(as_text=True))
+                    self.assertNotIn('private DB detail', unavailable.get_data(as_text=True))
+                    self.assertEqual(saved(), before)
+
+                    hostile = original_snapshot(order_id)
+                    hostile['items'][0]['name'] = '=HYPERLINK("https://example.invalid")'
+                    hostile['notice']['state'] = '  @cmd'
+                    hostile['events'][0]['to_status'] = '\t+SUM(1,1)'
+                    safe = list(csv.reader(io.StringIO(test_orders.synthetic_order_csv(hostile))))
+                    self.assertTrue(next(row for row in safe if row[0] == '가상 품목')[2].startswith("'="))
+                    self.assertTrue(next(row for row in safe if row[0] == '알림')[4].startswith("'  @"))
+                    self.assertTrue(next(row for row in safe if row[0] == '상태 이력')[4].startswith("'\t+"))
 
                 def test_synthetic_html_timeline_uses_one_database_snapshot(self):
                     order_id = 'TEST-' + secrets.token_hex(16)

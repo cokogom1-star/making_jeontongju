@@ -6,6 +6,7 @@ No production credentials, provider calls, or real Slack requests are used.
 The synthetic sender runs only with an injected mock HTTP transport.
 """
 import json
+import csv
 import os
 import secrets
 import sys
@@ -602,6 +603,21 @@ def main():
                 # sender claims. Only its HTTP transport is replaced with a fake.
                 timeline_url = base + f'/admin/orders/test/{order_id}/history?view=html'
                 snapshot_url = base + f'/admin/orders/test/{order_id}/history?view=snapshot'
+                export_link = page.get_by_role('link', name='이 합성 주문 기록 CSV 다운로드')
+                assert export_link.get_attribute('href') == f'/admin/orders/test/{order_id}/export.csv'
+                export_link.focus()
+                assert export_link.evaluate(
+                    '(el) => document.activeElement === el && el.matches(":focus-visible")')
+                before_export = saved_rows(cafe24.database)
+                with page.expect_download() as download_info:
+                    page.keyboard.press('Enter')
+                download = download_info.value
+                assert download.suggested_filename == f'synthetic-order-{order_id}.csv'
+                export_rows = list(csv.reader(download.path().open(encoding='utf-8', newline='')))
+                assert '실제 주문·결제·배송' in export_rows[1][2]
+                assert export_rows[2][1] == order_id
+                assert [row[3] for row in export_rows if row[0] == '가상 품목'] == ['2', '1']
+                assert saved_rows(cafe24.database) == before_export
                 webhook = 'https://hooks.slack.com/services/VERIFY/VERIFY/SYNTHETIC'
                 posts = []
 
