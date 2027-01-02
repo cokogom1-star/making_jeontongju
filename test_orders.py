@@ -5,13 +5,15 @@ Slack worker intentionally ignores the synthetic outbox source. A separately
 enabled test sender can deliver these notices to the test webhook.
 """
 
+import csv
+import io
 import os
 import re
 import secrets
 from datetime import timedelta, timezone
 
 import psycopg
-from flask import Blueprint, abort, jsonify, redirect, render_template_string, request, session, url_for
+from flask import Blueprint, Response, abort, jsonify, redirect, render_template_string, request, session, url_for
 from psycopg import OperationalError
 from psycopg.errors import UndefinedTable
 
@@ -87,6 +89,7 @@ TRACKING_HISTORY = ('''<!doctype html><html lang="ko"><head><meta charset="utf-8
 <p>관리자 전용 미운영 시연입니다. 실제 주문·배송 정보가 아닙니다.</p>
 <p>주문 ID: <strong>{{history.order_id}}</strong></p>
 <p>현재 상태: <strong>{{history.status}}</strong> (버전 {{history.version}})</p>
+<p><a href="{{url_for('test_orders.export_test_order', order_id=history.order_id)}}">이 합성 주문 기록 CSV 다운로드</a></p>
 <h2>가상 품목 기록</h2>{% if scenario_items %}<ul>{% for item in scenario_items %}
 <li>{{item.name}} ({{item.id}}) · {{item.quantity}}개</li>{% endfor %}</ul>{% else %}
 <p>가상 품목 없음 (기존 0개 합성 주문)</p>{% endif %}
@@ -697,6 +700,56 @@ def recent_status_from_history():
     """Only carry a known recent-list filter across an HTML history visit."""
     values = request.args.getlist('recent_status')
     return values[0] if len(values) == 1 and values[0] in dict(RECENT_STATUSES) else None
+
+
+def _csv_cell(value):
+    """Keep database text inert when opened by spreadsheet programs."""
+    value = str(value) if value is not None else ''
+    if value.lstrip('\ufeff\t\r\n ').startswith(('=', '+', '-', '@')):
+        return "'" + value
+    return value
+
+
+def synthetic_order_csv(snapshot):
+    """Serialize one read-only order snapshot, including its ordered events."""
+    output = io.StringIO(newline='')
+    writer = csv.writer(output, lineterminator='\r\n')
+    writer.writerow(('구분', 'ID', '이름/안내', '수량', '상태', '버전', '시각'))
+
+    def row(*values):
+        writer.writerow([_csv_cell(value) for value in values])
+
+    row('안내', '', '관리자 전용 합성 주문 기록. 실제 주문·결제·배송 또는 Slack 수신 증빙이 아닙니다.', '', '', '', '')
+    row('주문', snapshot['order_id'], '', '', snapshot['status'], snapshot['version'], '')
+    row('알림', snapshot['order_id'], '', '', snapshot['notice']['state'], '', '')
+    for item in snapshot['items']:
+        row('가상 품목', item['id'], item['name'], item['quantity'], '', '', '')
+    for event in snapshot['events']:
+        row('상태 이력', snapshot['order_id'], '', '', event['to_status'],
+            event['version'], event['created_at'])
+    return output.getvalue()
+
+
+@bp.get('/admin/orders/test/<order_id>/export.csv')
+@protected
+def export_test_order(order_id):
+    """Download one exact synthetic order without changing or sending it."""
+    if not re.fullmatch(r'TEST-[0-9a-f]{32}', order_id):
+        return render_template_string(TRACKING_NOT_FOUND), 404
+    try:
+        snapshot = order_snapshot(order_id)
+    except OperationalError:
+        return tracking_read_error(order_id, 'html')
+    except ValueError as exc:
+        if str(exc) in ('Synthetic order tables are not initialized',
+                        'Synthetic item table not initialized'):
+            abort(503)
+        return render_template_string(TRACKING_NOT_FOUND), 404
+    if snapshot is None:
+        return render_template_string(TRACKING_NOT_FOUND), 404
+    response = Response(synthetic_order_csv(snapshot), content_type='text/csv; charset=utf-8')
+    response.headers['Content-Disposition'] = f'attachment; filename="synthetic-order-{order_id}.csv"'
+    return response
 
 
 @bp.route('/admin/orders/test/<order_id>/history', methods=['GET', 'POST'])
